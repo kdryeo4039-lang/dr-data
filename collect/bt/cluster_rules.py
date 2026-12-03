@@ -47,6 +47,19 @@ def core_states(D):
         out.append((D[x][0] + 86400, st, d, box))
     return out
 
+def detect_ob(B, per, n=5, mn=.0025, mx=.005):
+    """사이트 DR OB와 같은 규칙: 같은 색 캔들 n개 연속 → 그 직전 캔들. 몸통 끝에서 몸통 크기만큼(최소 0.25%~최대 0.5%).
+    종가로 뚫리면 무효. 반환: [알게 된 시각(n번째 봉 마감), 방향, 상단, 하단, 무효 시각]"""
+    out = []; bear = bull = 0
+    for i, b in enumerate(B):
+        for o in out:
+            if o[4] is None and i > o[5] + n and ((o[1] < 0 and b[4] > o[2]) or (o[1] > 0 and b[4] < o[3])): o[4] = b[0] + per
+        bear = bear + 1 if b[4] < b[1] else 0; bull = bull + 1 if b[4] > b[1] else 0
+        if (bear == n or bull == n) and i - n >= 0:
+            c = B[i - n]; bt, bb = max(c[1], c[4]), min(c[1], c[4]); th = min(mx, max(mn, (bt - bb) / c[4]))
+            out.append([b[0] + per, -1, bt, bt * (1 - th), None, i - n] if bear == n else [b[0] + per, 1, bb * (1 + th), bb, None, i - n])
+    return out
+
 def allow_of(cs, price):
     if not cs: return set()
     _, st, d, box = cs
@@ -56,12 +69,14 @@ def allow_of(cs, price):
         return {-1} if p >= .7 else {1} if p <= .3 else set()
     return set()
 
-def run(c, data, p_big, p_small, use_dir=False, use_box=False, tol=.003, rr_min=1.5, box_tol=.005):
+def run(c, data, p_big, p_small, use_dir=False, use_box=False, tol=.003, rr_min=1.5, box_tol=.005, use_ob=False, split=False):
     H = data['iv']['1h']; H4 = data['iv']['4h']; D1 = data['iv']['1d']
     big = sorted((t + 14400, k, px, tp) for t, k, px, tp in zz(H4, p_big))     # 4H봉 마감 뒤에 확정으로 봄
     small = sorted((t + 3600, k, px, tp) for t, k, px, tp in zz(H, p_small))
     CS = core_states(D1); cs_t = [x[0] for x in CS]
-    BX = boxes_daily(D1) if use_box else []
+    BX = boxes_daily(D1)
+    OB4 = detect_ob(H4, 14400)
+    alive = lambda o, t: o[0] <= t + 3600 and (o[4] is None or o[4] > t + 3600)
     tix = {b[0]: i for i, b in enumerate(H)}
     bi = si = 0; lastBig = {1: None, -1: None}; smallP = []      # 확정된 극점
     ext = {1: None, -1: None}      # 대파동 끝: 롱파동이면 (최고가, 시각), 숏파동이면 (최저가, 시각)
@@ -90,14 +105,25 @@ def run(c, data, p_big, p_small, use_dir=False, use_box=False, tol=.003, rr_min=
     for i, b in enumerate(H):
         t, o, h, l, cl = b[0], b[1], b[2], b[3], b[4]
         exited = False
-        if pos:   # 포지션 관리
-            d = pos['d']
-            if (l <= pos['hard']) if d > 0 else (h >= pos['hard']): X, fx, why = pos['hard'], FT, '하드 스탑'
-            elif (h >= pos['tp']) if d > 0 else (l <= pos['tp']): X, fx, why = pos['tp'], FM, '익절'
-            elif (cl < pos['bot']) if d > 0 else (cl > pos['top']): X, fx, why = cl, FT, '마감 손절'
-            else: X = None
-            if X is not None:
-                pos.update(xT=t + 3600, X=X, why=why, R=((X - pos['E']) * d - FT * pos['E'] - fx * X) / pos['ru']); trades.append(pos); pos = None; exited = True
+        if pos:   # 포지션 관리 (같은 봉 안 순서는 불리하게)
+            d = pos['d']; rr_ = lambda X, fx: ((X - pos['E']) * d - FT * pos['E'] - fx * X) / pos['ru']
+            if pos['tp1hit']:   # 1차 익절 뒤: 본절 또는 완익
+                if (l <= pos['E']) if d > 0 else (h >= pos['E']): X, fx, why = pos['E'], FT, '1차 + 본절'
+                elif (h >= pos['tp']) if d > 0 else (l <= pos['tp']): X, fx, why = pos['tp'], FM, '1차 + 완익'
+                else: X = None
+                if X is not None:
+                    pos.update(xT=t + 3600, X=X, why=why, R=.5 * pos['r1'] + .5 * rr_(X, fx)); trades.append(pos); pos = None; exited = True
+            else:
+                if (l <= pos['hard']) if d > 0 else (h >= pos['hard']): X, fx, why = pos['hard'], FT, '하드 스탑'
+                elif pos['tp1'] and ((h >= pos['tp1']) if d > 0 else (l <= pos['tp1'])):
+                    pos['tp1hit'] = True; pos['r1'] = rr_(pos['tp1'], FM); X = None
+                    if (l <= pos['E']) if d > 0 else (h >= pos['E']):      # 같은 봉에 본절가도 닿았으면 나머지는 본절
+                        pos.update(xT=t + 3600, X=pos['E'], why='1차 + 본절(같은 봉)', R=.5 * pos['r1'] + .5 * rr_(pos['E'], FT)); trades.append(pos); pos = None; exited = True
+                elif (h >= pos['tp']) if d > 0 else (l <= pos['tp']): X, fx, why = pos['tp'], FM, '익절'
+                elif (cl < pos['bot']) if d > 0 else (cl > pos['top']): X, fx, why = cl, FT, '마감 손절'
+                else: X = None
+                if X is not None and pos:
+                    pos.update(xT=t + 3600, X=X, why=why, R=rr_(X, fx)); trades.append(pos); pos = None; exited = True
         if pos is None and not exited:
             ci = bisect.bisect_right(cs_t, t + 3600) - 1
             alw = allow_of(CS[ci] if ci >= 0 else None, cl) if use_dir else {1, -1}
@@ -134,7 +160,16 @@ def run(c, data, p_big, p_small, use_dir=False, use_box=False, tol=.003, rr_min=
                 if use_box:
                     lo_z, hi_z = bot * (1 - box_tol), top * (1 + box_tol)
                     if not any(te <= t + 3600 and any(lo_z <= v <= hi_z for v in (bt_, bb_, (bt_ + bb_) / 2)) for te, bt_, bb_ in BX): continue
-                pos = dict(c=c, d=d, sd='롱' if d > 0 else '숏', eT=t + 3600, E=E, top=top, bot=bot, hard=hard, tp=Bp, ru=ru, rr=rr,
+                if use_ob:   # 같은 방향 4H OB가 클러스터와 겹침 (롱은 +OB, 숏은 -OB)
+                    if not any(o[1] == d and alive(o, t) and o[3] <= top * (1 + tol) and o[2] >= bot * (1 - tol) for o in OB4): continue
+                tp1 = None
+                if split:    # 1차 익절 = 반대쪽 첫 근거 (반대 방향 4H OB, 날봉 매물대 0.5·끝) 중 1R 이상 떨어진 가장 가까운 것
+                    risk = abs(E - hard); cands = [o[3] if d > 0 else o[2] for o in OB4 if o[1] == -d and alive(o, t)]
+                    for te, bt_, bb_ in BX:
+                        if te <= t + 3600: cands += [(bt_ + bb_) / 2, bt_ if d > 0 else bb_]
+                    cands = [x for x in cands if (x - E) * d >= risk and (Bp - x) * d > 0]
+                    if cands: tp1 = min(cands) if d > 0 else max(cands)
+                pos = dict(c=c, d=d, sd='롱' if d > 0 else '숏', eT=t + 3600, E=E, top=top, bot=bot, hard=hard, tp=Bp, ru=ru, rr=rr, tp1=tp1, tp1hit=False, r1=0,
                            parts=' + '.join(f'{x[1]} {x[2]}' for x in g))
                 break
         # 이 봉 반영: 끝점·쓴 레벨 갱신 → 확정된 극점 반영
@@ -156,15 +191,18 @@ if __name__ == '__main__':
     for f in files:
         x = json.load(open(f)); D[x['info'].get('name') or os.path.basename(f)[:-5]] = x
     GRID = [(.10, .03), (.15, .05), (.20, .07)]
-    LAYERS = [('① 피보 클러스터 + 1H 마감', False, False), ('② + 날봉 방향 (CORE)', True, False), ('③ + 날봉 방향 + 날봉 매물대 근처', True, True)]
+    LAYERS = [('① 피보 클러스터 + 1H 마감', False, False, False), ('② + 날봉 방향 (CORE)', True, False, False), ('③ + 날봉 방향 + 날봉 매물대 근처', True, True, False),
+              ('④ 피보 클러스터 + 4H OB 겹침', False, False, True), ('⑤ 전부: 클러스터 + 4H OB + 날봉 방향 + 매물대', True, True, True)]
+    EXITS = [(False, '익절 = 파동 끝 전량'), (True, '분할: 반대쪽 첫 근거에서 절반 → 본절, 나머지 파동 끝')]
     lines = ['# 강의 순서 층 쌓기 백테스트 (원R · 1R = 진입~하드 스탑)', '',
              '기간: ' + ', '.join(f"{c} {dt.datetime.utcfromtimestamp(d['iv']['1h'][0][0]):%Y-%m-%d}~{dt.datetime.utcfromtimestamp(d['iv']['1h'][-1][0]):%Y-%m-%d} ({d.get('src', 'Gate')})" for c, d in D.items()), '']
     res = []
-    for lab, ud, ub in LAYERS:
+    for (lab0, ud, ub, uo), (sp, el) in [(L, E) for E in EXITS for L in LAYERS]:
+        lab = f'{lab0} · {el}'
         lines += [f'## {lab}', '', '| 대파동 % (4H) | 소파동 % (1H) | 건수 | 승률 | 합계R | 평균R | PF | 최대낙폭 | 큰 3건 빼면 | 평균 손실 | 연도별 | 종목별 | 롱 / 숏 |',
                   '|---|---|---|---|---|---|---|---|---|---|---|---|---|']
         for pb, ps in GRID:
-            tr = [t for c, d in D.items() for t in run(c, d, pb, ps, ud, ub)]
+            tr = [t for c, d in D.items() for t in run(c, d, pb, ps, ud, ub, use_ob=uo, split=sp)]
             s = stats(tr); yr = collections.defaultdict(float)
             for t in tr: yr[dt.datetime.utcfromtimestamp(t['xT']).strftime('%y')] += t['R']
             by = {c[:3]: round(sum(t['R'] for t in tr if t['c'] == c), 1) for c in D}
