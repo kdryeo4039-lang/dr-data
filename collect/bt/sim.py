@@ -51,24 +51,24 @@ def struct_sl(H, c, T, d, bot, top, look=120):
 def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False, ctr=None):
     Ts = sorted({T for c in S for T in S[c]})
     st = {c: {'ord': None, 'pos': None} for c in S}
-    trades, closed = [], []
+    trades, closed = [], []; T_now = [0]
     def streak_half():
         half, lr, wr = False, 0, 0
-        for t in sorted(closed, key=lambda x: x['xT']):
+        for t in sorted((x for x in closed if x['xT'] <= T_now[0]), key=lambda x: x['xT']):
             if t['R'] < 0: lr += 1; wr = 0; half = half or lr >= 3
             elif t['R'] > 0:
                 wr += 1; lr = 0
                 if half and wr >= 2: half = False
         return half
     def today_stats(T):
-        d = day(T); tt = [t for t in trades if day(t['eT']) == d]
-        return len(tt), sum(t['Racc'] for t in tt if 'xT' in t)
+        d = day(T); tt = [t for t in trades if t['eT'] < T and day(t['eT']) == d]
+        return len(tt), sum(t['Racc'] for t in tt if 'xT' in t and t['xT'] <= T)
     def close(c, p, T, X, fx, why, frac):
         r = ((X - p['E']) * p['dir'] - p['fe'] * p['E'] - fx * X) / p['ru']
         p['parts'].append((frac, r, why)); p['left'] -= frac
         if p['left'] <= 1e-9:
             R = sum(f * r for f, r, _ in p['parts']); t = p['t']
-            t.update(xT=T, R=R, Racc=R * t['mult'], out=' + '.join(w for _, _, w in p['parts']))
+            t.update(xT=T + 3600, R=R, Racc=R * t['mult'], out=' + '.join(w for _, _, w in p['parts']))
             closed.append(t); st[c]['pos'] = None
     def mkSL(w, E):
         if k in ('swing', 'box') and w['top']:
@@ -91,6 +91,7 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False, ctr=No
         st[c]['pos'] = dict(t=t, dir=d, E=fill, SL=SL, tg=w['tg'], tg2=w['tg2'], fe=fe, ru=ru, left=1.0, parts=[], tp1=False, eT=Tstart, bot=w['bot'], top=w['top'])
         return st[c]['pos']
     for T in Ts:
+        T_now[0] = T
         for c in S:
             s = S[c].get(T); b = H[c].get(T)
             if s is None or b is None: continue
@@ -104,6 +105,7 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False, ctr=No
                     v = list(v) + [0] * (13 - len(v))
                     isctr = sd not in s.get('a', [])
                     if isctr and not (ctr and v[12]): continue      # 날봉 반대 단타는 ctr(½R·1R)일 때만
+                    if want and not want['ctr'] and isctr: continue
                     want = dict(sd=sd, dir=1 if sd == '롱' else -1, g=v[1], E=v[2], SL=v[3], tg=v[4], tg2=v[5], m4=(ctr if isctr else v[7]), bot=v[8], top=v[9], atr=v[10], c=c, T=T, ctr=isctr)
                 if want and rules:
                     n, dR = today_stats(T)
@@ -126,20 +128,23 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False, ctr=No
                     touched = h_ >= bot if d < 0 else l_ <= top
                     if touched:
                         ok = c_ <= top if d < 0 else c_ >= bot
-                        if ok: open_pos(c, w, T, c_, FT, T + 3600)
+                        if ok: open_pos(c, w, T + 3600, c_, FT, T + 3600)
                         X['ord'] = None; continue
             p = X['pos']
             if p and p['eT'] <= T:
                 d = p['dir']
                 if (h_ >= p['SL']) if d < 0 else (l_ <= p['SL']):
                     close(c, p, T, p['SL'], FT, '본절' if p['tp1'] else '손절', p['left']); continue
-                if cstop and not p['tp1'] and p['top'] and ((c_ > p['top']) if d < 0 else (c_ < p['bot'])):
-                    close(c, p, T, c_, FT, '마감 손절', p['left']); continue
                 if not p['tp1'] and ((l_ <= p['tg']) if d < 0 else (h_ >= p['tg'])):
                     if p['tg2'] and (p['tg2'] - p['tg']) * d > 0:
                         close(c, p, T, p['tg'], FM, '1차', 0.5); p['tp1'] = True; p['SL'] = p['E']
+                        if (h_ >= p['E']) if d < 0 else (l_ <= p['E']):
+                            close(c, p, T, p['E'], FT, '본절(같은 봉)', p['left'])
+                        continue
                     else:
                         close(c, p, T, p['tg'], FM, '1차 전량', 1.0); continue
+                if cstop and not p['tp1'] and p['top'] and ((c_ > p['top']) if d < 0 else (c_ < p['bot'])):
+                    close(c, p, T, c_, FT, '마감 손절', p['left']); continue
                 if p['tp1'] and st[c]['pos'] and ((l_ <= p['tg2']) if d < 0 else (h_ >= p['tg2'])):
                     close(c, p, T, p['tg2'], FM, '완익', p['left'])
     return [t for t in trades if 'xT' in t]

@@ -1,0 +1,35 @@
+name: bt-long-sim
+# bt-long 실행의 결과(장면 기록)를 다시 받아 고친 sim.py로 시뮬레이션만 다시 돌림
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: {description: 'bt-long 실행 번호', required: true}
+permissions:
+  contents: write
+  actions: read
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/download-artifact@v4
+        with: {name: bt_long_data, path: bt_data, run-id: '${{ inputs.run_id }}', github-token: '${{ secrets.GITHUB_TOKEN }}'}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'long_*', path: bt_out, merge-multiple: true, run-id: '${{ inputs.run_id }}', github-token: '${{ secrets.GITHUB_TOKEN }}'}
+      - name: 설정별 시뮬레이션
+        run: |
+          for W in 150 300 600; do for L in 4 8 16; do
+            F=$(ls bt_out/*_W${W}_L${L}.json 2>/dev/null || true)
+            [ -n "$F" ] && python collect/bt/sim.py W${W}_L${L} $F > /dev/null && echo "W${W}_L${L} 완료"
+          done; done
+          python -W ignore collect/bt/compare.py
+      - name: 결과 브랜치로
+        run: |
+          mkdir -p /tmp/pub && cp -r bt_res /tmp/pub/
+          cd /tmp/pub && git init -q && git checkout -q -b bt-long-results
+          git config user.name "dr-bot" && git config user.email "dr-bot@users.noreply.github.com"
+          git add -A && git commit -qm "long backtest sim (fixed) $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" bt-long-results

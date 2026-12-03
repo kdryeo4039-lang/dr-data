@@ -11,17 +11,18 @@ FM, FT = 0.0002, 0.0005
 P = {'1h': 3600, '4h': 14400, '1d': 86400}
 
 def zz(B, p):
-    """간단하고 확실한 지그재그. 반환: 확정 이벤트 리스트 (확정 봉 시각, 종류, 극점 가격, 극점 봉 시각)"""
-    ev = []; mode = 0; hi = lo = None; thi = tlo = None
+    """지그재그. 반환: 확정 이벤트 (확정 봉 시각, 종류 +1고점/-1저점, 극점 가격, 극점 봉 시각)
+    한 봉 안에서 새 극점과 p% 반전이 같이 나오면 순서를 모르므로, 반전은 '이 봉 전까지의 극점' 기준으로만 판단 (Gemini 지적 반영)"""
+    ev = []; mode = 0; hi = lo = thi = tlo = None
     for b in B:
         t, h, l = b[0], b[2], b[3]
         if hi is None: hi, lo, thi, tlo = h, l, t, t; continue
+        if mode >= 0 and l <= hi * (1 - p) and (mode == 1 or thi >= tlo):
+            ev.append((t, 1, hi, thi)); mode = -1; lo, tlo = l, t; hi, thi = h, t; continue
+        if mode <= 0 and h >= lo * (1 + p) and (mode == -1 or tlo >= thi):
+            ev.append((t, -1, lo, tlo)); mode = 1; hi, thi = h, t; lo, tlo = l, t; continue
         if h > hi: hi, thi = h, t
         if l < lo: lo, tlo = l, t
-        if mode >= 0 and l <= hi * (1 - p) and thi >= (tlo if mode == 0 else 0):
-            ev.append((t, 1, hi, thi)); mode = -1; lo, tlo = l, t; continue
-        if mode <= 0 and h >= lo * (1 + p) and (mode != 0 or tlo >= thi):
-            ev.append((t, -1, lo, tlo)); mode = 1; hi, thi = h, t
     return ev
 
 def boxes_daily(D, bxL=12, bxH=0.15):
@@ -53,6 +54,7 @@ def run(c, data, tf, p, rr_min=1.5, need_box=False, box_tol=0.005, entry='close'
     for b in H1:
         t, o, h, l, cl = b[0], b[1], b[2], b[3], b[4]
         # 1) 포지션 관리 (이 봉 안에서): 익절은 지정가, 손절은 0.786 밖 1H 마감
+        exited = False
         if pos:
             d = pos['d']
             if (l <= pos['hard']) if d > 0 else (h >= pos['hard']):
@@ -64,9 +66,9 @@ def run(c, data, tf, p, rr_min=1.5, need_box=False, box_tol=0.005, entry='close'
             else: X = None
             if X is not None:
                 R = ((X - pos['E']) * d - FT * pos['E'] - fx * X) / pos['ru']
-                pos.update(xT=t + 3600, X=X, R=R, why=why); trades.append(pos); pos = None
+                pos.update(xT=t + 3600, X=X, R=R, why=why); trades.append(pos); pos = None; exited = True
         # 2) 진입 판단 (이 봉이 마감된 시점 기준, 아직 반영 안 한 극점 정보로)
-        if pos is None:
+        if pos is None and not exited:          # 청산한 봉에서는 새로 진입하지 않음 (Gemini 지적 반영)
             for d, A, Bp, key in (((1, lastL[0], run_hi, ('L', lastL[1], run_hi)) if lastL and run_hi else (0, 0, 0, None)),
                                   ((-1, lastH[0], run_lo, ('H', lastH[1], run_lo)) if lastH and run_lo else (0, 0, 0, None))):
                 if not d or key in used: continue

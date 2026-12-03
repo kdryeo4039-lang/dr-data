@@ -89,6 +89,7 @@ def run(c, data, p_big, p_small, use_dir=False, use_box=False, tol=.003, rr_min=
         return waves
     for i, b in enumerate(H):
         t, o, h, l, cl = b[0], b[1], b[2], b[3], b[4]
+        exited = False
         if pos:   # 포지션 관리
             d = pos['d']
             if (l <= pos['hard']) if d > 0 else (h >= pos['hard']): X, fx, why = pos['hard'], FT, '하드 스탑'
@@ -96,8 +97,8 @@ def run(c, data, p_big, p_small, use_dir=False, use_box=False, tol=.003, rr_min=
             elif (cl < pos['bot']) if d > 0 else (cl > pos['top']): X, fx, why = cl, FT, '마감 손절'
             else: X = None
             if X is not None:
-                pos.update(xT=t + 3600, X=X, why=why, R=((X - pos['E']) * d - FT * pos['E'] - fx * X) / pos['ru']); trades.append(pos); pos = None
-        if pos is None:
+                pos.update(xT=t + 3600, X=X, why=why, R=((X - pos['E']) * d - FT * pos['E'] - fx * X) / pos['ru']); trades.append(pos); pos = None; exited = True
+        if pos is None and not exited:
             ci = bisect.bisect_right(cs_t, t + 3600) - 1
             alw = allow_of(CS[ci] if ci >= 0 else None, cl) if use_dir else {1, -1}
             for d in (1, -1):
