@@ -1,0 +1,23 @@
+name: fib-rules
+# 지표센세 피보 영상 규칙(2강·4화) 그대로 백테스트 · 약 4년 1시간봉
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python collect/bt/fetch_long.py 1460 BTC_USDT ETH_USDT
+      - run: python -W ignore collect/bt/fib_rules.py fib_rules_4y bt_data/BTC_USDT.json bt_data/ETH_USDT.json
+      - name: 결과 브랜치로
+        run: |
+          mkdir -p /tmp/pub && cp -r bt_res /tmp/pub/
+          cd /tmp/pub && git init -q && git checkout -q -b fib-rules-results
+          git config user.name "dr-bot" && git config user.email "dr-bot@users.noreply.github.com"
+          git add -A && git commit -qm "fib rules $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" fib-rules-results
