@@ -2311,20 +2311,24 @@ loadTypes().catch(()=>{});$$('.mk button').forEach(b=>b.classList.toggle('on',b.
 const sp=store.get('page','terminal');showPage(['terminal','analysis','coin','vault','stock','estate'].includes(sp)?sp:'terminal');
 
 /* ---------- 24시간 알림용: GitHub에서 이 파일을 화면 없이 띄워 판정을 뽑아감 ---------- */
-window.DR={async scan(c){
+window.DR={reset(){for(const k in obCache)delete obCache[k];for(const k in TD)delete TD[k]},async scan(c,bt){
   showPage('terminal');
   if(S.interval!=='1h'){S.interval='1h';store.set('interval','1h');$$('#ivs button').forEach(x=>x.classList.toggle('on',x.dataset.iv==='1h'))}
   AR.done='';if(normContract(c)===S.contract)load();else setContract(c);
-  const t0=Date.now();while(!(AR.done&&AR.done.startsWith(S.contract+'|'))&&Date.now()-t0<60e3)await new Promise(r=>setTimeout(r,250));
+  const t0=Date.now();while(!(AR.done&&AR.done.startsWith(S.contract+'|'))&&Date.now()-t0<60e3)await new Promise(r=>setTimeout(r,bt?10:250));
   if(!AR.done)return{c,err:'자동 작도가 끝나지 않음'};
   delete TD[S.source+S.contract];const td=await ensureTD();
   const L=S.bars[S.bars.length-1].close,rg=td.rg,P=AR.plans||[];
   const out={c:S.contract,last:L,prec:S.prec,core:rg?rg.kind:'—',day:rg?daySide(rg).txt:'—',allow:rg?daySide(rg).allow:[],h4:td.T4?td.T4.dir:'—',sides:{}};
   for(const sd of ['롱','숏']){const pl=P.find(x=>x.sd===sd),v=verdict(sd,td,pl);const o={k:v.k,t:v.t,h4:v.h4};
     if(pl){Object.assign(o,{g:pl.z.g,bot:pl.z.bot,top:pl.z.top,E:pl.E,SL:pl.SL,tg:pl.tg||null,tg2:pl.tg2||null,net:isFinite(pl.net)?pl.net:null,st:pl.st.k,stt:pl.st.t,dist:Math.abs(L-pl.E)/L*100});
-      if(v.k!=='no'){$('#c_side').value=sd==='롱'?'long':'short';$('#c_entry').value=pl.E.toFixed(S.prec);$('#c_sl').value=pl.SL.toFixed(S.prec);$('#c_tp').value=pl.tg?pl.tg.toFixed(S.prec):'';$('#c_tp2').value=pl.tg2?pl.tg2.toFixed(S.prec):'';$('#c_e2').value='';calc();o.order=S.orderTxt||''}}
+      if(v.k!=='no'&&!bt){$('#c_side').value=sd==='롱'?'long':'short';$('#c_entry').value=pl.E.toFixed(S.prec);$('#c_sl').value=pl.SL.toFixed(S.prec);$('#c_tp').value=pl.tg?pl.tg.toFixed(S.prec):'';$('#c_tp2').value=pl.tg2?pl.tg2.toFixed(S.prec):'';$('#c_e2').value='';calc();o.order=S.orderTxt||''}}
     out.sides[sd]=o}
   return out}};
+DR.bt=async function(c,Ts){const out=[];for(const T of Ts){window.__BT.T=T;DR.reset();AR.spotPrev={};
+  const r=await DR.scan(c,true);const o={T,L:r.last,core:r.core,a:r.allow};
+  for(const sd of ['롱','숏']){const x=r.sides&&r.sides[sd];if(!x)continue;o[sd]=[x.k,x.g||'',x.E||0,x.SL||0,x.tg||0,x.tg2||0,x.st||'',/½R/.test(x.h4||'')?.5:1]}
+  out.push(o)}return out};
 /* 알림에서 바로 열기: …/#c=BTC_USDT */
 function openHash(){const m=location.hash.match(/c=([A-Za-z0-9_]+)/);if(m){showPage('terminal');setContract(m[1])}}
 window.addEventListener('hashchange',openHash);setTimeout(openHash,300);

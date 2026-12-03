@@ -20,7 +20,8 @@ def save_state(s):
     json.dump(s, open(STATE_F, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 
 def send(title, msg, pri=3, tags=None, c=None):
-    body = {"topic": TOPIC, "title": title, "message": msg[:3900], "priority": pri, "tags": tags or []}
+    m = msg.encode()[:3800].decode(errors="ignore")  # ntfy 한 건 4KB 제한 (한글 3바이트)
+    body = {"topic": TOPIC, "title": title, "message": m, "priority": pri, "tags": tags or []}
     if c: body["click"] = f"{SITE}#c={c}"
     print(f"--- [{pri}] {title}\n{msg}\n")
     if DRY: return
