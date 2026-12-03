@@ -99,6 +99,8 @@ def stocks():
         except Exception as e:  # noqa: BLE001
             print("corpCode 실패", e)
     out, closes = [], {}
+    dcache = (load("state/debt.json", {}) or {}).get("d", {})
+    stale = sorted([x["code"] for x in lst], key=lambda c: (dcache.get(c) or {}).get("t", ""))[:40]
     for k, s in enumerate(lst):
         code = s["code"]
         try:
@@ -106,7 +108,10 @@ def stocks():
             c = [float(x) for x in df["c"]]
             closes[code] = c
             v, flows = stock_detail(code)
-            dr, drq = (debt_ratio(cmap[code]) if code in cmap and KEY else (None, None))
+            if code in stale and code in cmap and KEY:
+                dr, drq = debt_ratio(cmap[code])
+                dcache[code] = {"v": dr, "q": drq, "t": NOW.strftime("%Y-%m-%d")}
+            dr, drq = (dcache.get(code) or {}).get("v"), (dcache.get(code) or {}).get("q")
             vol = None
             if len(c) > 61:
                 import statistics as st
@@ -141,6 +146,7 @@ def stocks():
         r["rs60"] = round((ret(c, 60) or 0) - g60, 1) if len(c) > 61 else None
         r["rsBase"] = "업종" if grp else "시장"
         r["indN"] = len(grp) + 1
+    save("state/debt.json", {"d": dcache})
     save("kr_stocks.json", {"stocks": out, "mkt20": round(mkt20, 2), "mkt60": round(mkt60, 2)})
 
 
@@ -179,7 +185,7 @@ def disclosures():
         return
     hist = load("state/disc_hist.json", {}) or {}
     items = hist.get("items", {})  # rcept_no → row
-    days = 120 if not items else 10
+    days = 60 if not items else 10
     d1 = NOW.strftime("%Y%m%d")
     d0 = (NOW - dt.timedelta(days=days)).strftime("%Y%m%d")
     cand = []
@@ -204,14 +210,14 @@ def disclosures():
     print("후보", len(cand), "기간", d0, d1)
     new = [(c, x) for c, x in cand if x["rcept_no"] not in items]
     new.sort(key=lambda cx: cx[1]["rcept_no"], reverse=True)
-    for i, (cat, x) in enumerate(new[:700]):
+    for i, (cat, x) in enumerate(new[:250]):
         try:
             p = parse(doc_text(x["rcept_no"]), cat)
             items[x["rcept_no"]] = {"no": x["rcept_no"], "d": x["rcept_dt"], "corp": x["corp_name"], "code": x.get("stock_code"), "cat": cat,
                                     "sub": "자회사" if "자회사" in x["report_nm"] or "종속회사" in x["report_nm"] else "", **p}
         except Exception as e:  # noqa: BLE001
             print("doc fail", x["rcept_no"], e)
-        time.sleep(0.15)
+        time.sleep(0.05)
     # 1년 넘은 건 정리
     cut = (NOW - dt.timedelta(days=400)).strftime("%Y%m%d")
     items = {k: v for k, v in items.items() if v["d"] >= cut}
