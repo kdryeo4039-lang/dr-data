@@ -9,11 +9,15 @@ data = json.load(open(os.path.join('bt_data', f'{c}.json')))
 H1 = data['iv']['1h']
 if a == 0:   # 자동: 워밍업(1h 2,000봉 · 15m 3,000봉) 뒤부터
     a = (data['iv']['15m'][0][0] + 32 * 86400) if tf15 else (H1[0][0] + 85 * 86400)
-    a = max(a, H1[0][0] + 85 * 86400)
+    a = max(a, H1[0][0] + int(os.environ.get('WARM_DAYS', '85')) * 86400)
 if b == 0: b = H1[-1][0]          # 마지막 봉(진행 중)은 체결 확인용으로 남김
 a = (a // 3600) * 3600
 steps = list(range(a, b, 3600))
-init = {"auto": {"box": True, "fib": True, "ob": True, "tf": {"15m": tf15, "1h": True, "4h": True}},
+AUTO = {"box": True, "fib": True, "ob": True, "tf": {"15m": tf15, "1h": True, "4h": True}}
+for k in ('W', 'L', 'tol'):   # 자동 피보 설정 바꿔 보기 (AUTO_W=300 AUTO_L=8 AUTO_tol=0.25)
+    if os.environ.get('AUTO_' + k): AUTO[k] = float(os.environ['AUTO_' + k]) if k == 'tol' else int(os.environ['AUTO_' + k])
+TAG = os.environ.get('TAG', '')
+init = {"auto": AUTO,
         "calc": {"seed": 3685, "risk": 1, "fm": 0.02, "ft": 0.05, "mmr": 0.5, "rmul": "1", "et": "limit", "split": "1", "xm": "tp2"},
         "interval": "1h", "market": "coin", "contract": c}
 ls = ''.join(f"localStorage.setItem('epdesk.{k}',{json.dumps(json.dumps(v))});" for k, v in init.items())
@@ -46,7 +50,7 @@ with sync_playwright() as pw:
             print(f"{c} {done}/{len(steps)} · {el/ max(1,done):.2f}s/스텝 · 남은 {el/max(1,done)*(len(steps)-done)/60:.0f}분", flush=True)
     br.close()
 os.makedirs('bt_out', exist_ok=True)
-fn = f"bt_out/{c}_{'15' if tf15 else 'no15'}_{a}.json"
-json.dump({'c': c, 'tf15': tf15, 'steps': out, 'errs': errs[:30]}, open(fn, 'w'), ensure_ascii=False)
+fn = f"bt_out/{c}_{'15' if tf15 else 'no15'}_{a}{TAG}.json"
+json.dump({'c': c, 'tf15': tf15, 'auto': {k: AUTO.get(k) for k in ('W', 'L', 'tol')}, 'steps': out, 'errs': errs[:30]}, open(fn, 'w'), ensure_ascii=False)
 nz = sum(1 for x in out if any((x.get(sd) or [0,''])[1] for sd in ('롱','숏')))
 print('저장', fn, len(out), '스텝 · 자리 있는 스텝', nz, f'{time.time()-t0:.0f}s', '페이지 오류', len(errs), errs[:3])

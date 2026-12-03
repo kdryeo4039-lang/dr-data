@@ -1,0 +1,67 @@
+name: bt-long
+# 긴 기간(약 4년, 앞 300일은 워밍업) 백테스트 · 자동 피보 설정 W(분석 범위)·L(스윙 길이)별로 비교
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python collect/bt/fetch_long.py 1460 BTC_USDT ETH_USDT
+      - uses: actions/upload-artifact@v4
+        with: {name: bt_long_data, path: bt_data/, retention-days: 3}
+  run:
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        c: [BTC_USDT, ETH_USDT]
+        W: ['150', '300', '600']
+        L: ['4', '8', '16']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: pip, cache-dependency-path: collect/requirements-alert.txt}
+      - run: pip install -r collect/requirements-alert.txt
+      - uses: actions/download-artifact@v4
+        with: {name: bt_long_data, path: bt_data}
+      - run: python collect/bt/run.py ${{ matrix.c }} 0 0 0
+        env: {AUTO_W: '${{ matrix.W }}', AUTO_L: '${{ matrix.L }}', WARM_DAYS: '300', TAG: '_W${{ matrix.W }}_L${{ matrix.L }}'}
+      - uses: actions/upload-artifact@v4
+        with: {name: 'long_${{ matrix.c }}_${{ matrix.W }}_${{ matrix.L }}', path: bt_out/, retention-days: 3}
+  sim:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/download-artifact@v4
+        with: {name: bt_long_data, path: bt_data}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'long_*', path: bt_out, merge-multiple: true}
+      - name: 설정별 시뮬레이션
+        run: |
+          ls bt_out
+          for W in 150 300 600; do for L in 4 8 16; do
+            F=$(ls bt_out/*_W${W}_L${L}.json 2>/dev/null || true)
+            [ -n "$F" ] && python collect/bt/sim.py W${W}_L${L} $F > /dev/null && echo "W${W}_L${L} 완료"
+          done; done
+          python collect/bt/compare.py
+      - name: 결과를 bt-long-results 브랜치로 (데이터는 크기 때문에 빼고)
+        run: |
+          mkdir -p /tmp/pub && cp -r bt_res /tmp/pub/ && python -c "import json,glob;[print(f, json.load(open(f))['src']) for f in glob.glob('bt_data/*.json')]" > /tmp/pub/src.txt
+          cd /tmp/pub && git init -q && git checkout -q -b bt-long-results
+          git config user.name "dr-bot" && git config user.email "dr-bot@users.noreply.github.com"
+          git add -A && git commit -qm "long backtest $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" bt-long-results
