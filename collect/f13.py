@@ -48,8 +48,7 @@ def holdings(cik, acc):
                 a["opt"].add({"put": "풋", "call": "콜"}.get(pc.lower(), pc))
         break
     # 일부 운용사는 아직 천 달러 단위로 냄 → 값이 지나치게 작으면 ×1000
-    vals = sorted(v["value"] for v in agg.values())
-    if vals and vals[len(vals) // 2] < 20000:
+    if agg and sum(v["value"] for v in agg.values()) / len(agg) < 2e6:  # 평균 보유액 200만 달러 미만 = 천 달러 단위
         for v in agg.values():
             v["value"] *= 1000
     for v in agg.values():
