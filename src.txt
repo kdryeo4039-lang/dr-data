@@ -1,0 +1,2 @@
+bt_data/ETH_USDT.json OKX 무기한
+bt_data/BTC_USDT.json OKX 무기한
