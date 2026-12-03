@@ -239,7 +239,7 @@ function sheet(z, mk, cfg, Z, mode, entryPx, wickSL) {
     `진입 ${f(E)} · 손절 ${f(SL)} (${stopPct.toFixed(2)}%, 1H 박스 바깥)`,
     `1차 익절 ${f(tp1)} (${r1.toFixed(1)}R) · 완익 ${f(tp2)} (${r2.toFixed(1)}R)${opp[0] ? ' — 반대편 강사 자리' : ''}`,
     `1R ${R1.toFixed(2)} USDT · ${cts}계약 · ${lev}x 격리 · 증거금 ${margin.toFixed(2)} (시드의 ${(margin / cfg.seed * 100).toFixed(1)}%)`,
-    `① ${mode === 'limit' ? '지정가' : '시장가'} ${buy} ${f(E)} × ${cts}계약`,
+    `① ${mode === 'limit' ? '지정가' : '시장가'} ${buy} ${f(E)} × ${cts}계약 (= ${(cts * mk.qm).toFixed(4)} ${mk.c.split('_')[0]} · 약 ${(cts * mk.qm * E).toFixed(0)} USDT)`,
     `② 손절: 조건부 시장가 ${sell} · 트리거 ${f(SL)} · 감소 전용`,
     `③ 익절: 지정가 ${sell} ${f(tp1)} × ${half}계약 · 나머지 ${f(tp2)} · 감소 전용`,
     `④ 1차 체결되면 손절을 ${f(E)}(본절)로`,
