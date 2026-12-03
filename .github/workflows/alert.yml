@@ -26,8 +26,8 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: alert_state
-          key: alert-${{ github.run_id }}
-          restore-keys: alert-
+          key: alert2-${{ github.run_id }}
+          restore-keys: alert2-
       - name: 판정 확인 · 알림 보내기
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
@@ -36,4 +36,4 @@ jobs:
         if: always()
         with:
           path: alert_state
-          key: alert-${{ github.run_id }}-${{ github.run_attempt }}
+          key: alert2-${{ github.run_id }}-${{ github.run_attempt }}
