@@ -109,6 +109,7 @@ def main():
         send(f"오늘 할 일 · {now.strftime('%m/%d')} 날봉 마감", '\n'.join(lines), 3, ['sunrise'])
         st['_brief'] = today
     st['_t'] = now.isoformat(timespec='minutes')
+    if DRY: print('NTFY_TOPIC 없음 → 보내지 않고 상태도 저장 안 함 (토픽 넣으면 "알림 시작"부터 옴)'); return
     save_state(st)
 
 def fmt_last(r):
