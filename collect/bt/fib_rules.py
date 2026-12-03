@@ -36,7 +36,8 @@ def boxes_daily(D, bxL=12, bxH=0.15):
         if j - i >= bxL:
             mid = (bt + bb) / 2; cr = sum(1 for k in range(i + 1, j) if (D[k][4] - mid) * (D[k - 1][4] - mid) < 0)
             if cr >= 2:
-                out.append((D[j - 1][0] + 86400, max(x[2] for x in D[i:j]), min(x[3] for x in D[i:j]))); i = j; continue
+                # 박스가 끝났다는 건 j번째 날봉이 마감돼야 앎 → 그 마감 시각부터 사용 (미래 데이터 방지)
+                out.append((D[j][0] + 86400 if j < n else D[-1][0] + 86400, max(x[2] for x in D[i:j]), min(x[3] for x in D[i:j]))); i = j; continue
         i += 1
     return out
 
