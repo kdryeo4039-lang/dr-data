@@ -6,7 +6,7 @@ on:
     - cron: "20 22 * * 1-5"   # 07:20 KST — 미국장 마감 뒤 (레짐·13F)
   workflow_dispatch:
   push:
-    paths: ["collect/**", ".github/workflows/collect.yml"]
+    paths: ["collect/**", ".github/workflows/collect.yml", "!collect/alert.py", "!collect/watch.json", "!collect/requirements-alert.txt"]
 
 permissions:
   contents: write

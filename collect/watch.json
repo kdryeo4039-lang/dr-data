@@ -1,0 +1,6 @@
+{
+  "contracts": ["BTC_USDT", "ETH_USDT", "NAS100_USDT"],
+  "seed": 1000,
+  "risk": 1,
+  "near_pct": 1.5
+}
