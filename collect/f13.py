@@ -2,7 +2,6 @@
 신규 = 직전 분기에 없던 종목 · 증량 = 평가액 1.5배 이상 · 정리 = 이번 분기에 사라진 종목.
 회사명은 공시 원문 그대로 (13F에는 티커가 없음)."""
 import re, time, traceback
-import xml.etree.ElementTree as ET
 from common import get, save
 
 # 이름 · CIK (못 찾으면 이름으로 EDGAR 검색)
@@ -36,14 +35,12 @@ def holdings(cik, acc):
         t = get(base + x, headers=H)
         if "infoTable" not in t:
             continue
-        t = re.sub(r'\sxmlns(:\w+)?="[^"]+"', "", t)
-        t = re.sub(r"<(/?)\w+:", r"<\1", t)
-        root = ET.fromstring(t)
-        for it in root.iter("infoTable"):
-            name = (it.findtext("nameOfIssuer") or "").strip()
-            cusip = (it.findtext("cusip") or "").strip()
-            val = float(it.findtext("value") or 0)
-            pc = (it.findtext("putCall") or "").strip()
+        def tag(block, name):
+            m = re.search(r"<(?:\w+:)?" + name + r"\b[^>]*>([^<]*)</", block)
+            return m.group(1).strip() if m else ""
+        for block in re.findall(r"<(?:\w+:)?infoTable\b[^>]*>(.*?)</(?:\w+:)?infoTable>", t, re.S):
+            name, cusip, pc = tag(block, "nameOfIssuer"), tag(block, "cusip"), tag(block, "putCall")
+            val = float(tag(block, "value") or 0)
             key = cusip + (":" + pc if pc else "")
             a = agg.setdefault(key, {"name": name + (f" ({pc})" if pc else ""), "value": 0.0})
             a["value"] += val
