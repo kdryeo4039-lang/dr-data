@@ -1,5 +1,6 @@
 import os, requests
-K = os.environ.get("DATA_GO_KR_KEY", "")
+K = os.environ.get("DATA_GO_KR_KEY", "").strip()
+print("raw len", len(os.environ.get("DATA_GO_KR_KEY", "")), "stripped", len(K), "hex?", all(c in "0123456789abcdef" for c in K))
 print("key len", len(K))
 def show(n, url, params):
     try:
