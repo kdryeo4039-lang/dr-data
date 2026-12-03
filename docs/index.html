@@ -432,6 +432,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
           <input type="hidden" id="j_id">
           <label>일시<input type="datetime-local" id="j_date"></label>
           <label>종목<input id="j_contract" list="contracts"></label>
+          <label>매매 종류<select id="j_trk"><option value="mine">내 매매 (피보·매물대)</option><option value="inst">강사 따라</option></select></label>
           <label>방향<select id="j_side"><option value="long">롱</option><option value="short">숏</option></select></label>
           <label>타임프레임<input id="j_tf" placeholder="예: 1h"></label>
           <label>진입가<input id="j_entry" inputmode="decimal"></label>
@@ -1141,39 +1142,58 @@ const AC=Object.assign({box:true,obz:'body',fib:true,ob:false,tr:false,used:fals
 const AR={};  // 마지막 자동 결과 (채점·알림용)
 function pivots(B,L,from){const H=[],Lo=[];for(let i=Math.max(L,from);i<B.length-L;i++){let h=true,l=true;for(let j=i-L;j<=i+L&&(h||l);j++){if(j===i)continue;if(B[j].high>B[i].high)h=false;if(B[j].low<B[i].low)l=false}if(h)H.push({i,t:B[i].time,p:B[i].high});if(l)Lo.push({i,t:B[i].time,p:B[i].low})}return{H,L:Lo}}
 const R_LV=[.236,.382,.5,.618,.705,.786,.886];
+/* 2강: 롱 피보는 롱끼리, 숏 피보는 숏끼리 (강사 12/2 지적).
+   숏 피보 = 고점→저점 파동들(대·소·소소)의 되돌림 → 위쪽 저항 클러스터 → 숏 자리
+   롱 피보 = 저점→고점 파동들의 되돌림 → 아래쪽 지지 클러스터 → 롱 자리
+   큰 흐름 파동(대·소·소소)과 그 뒤 반대 방향 파동(반등 대·소·소소)을 각각 따로 묶는다 */
+function legWaves(B,P,iA,iB,dn,pre){
+  const n=B.length,A=dn?B[iA].high:B[iA].low,Bp=dn?B[iB].low:B[iB].high;
+  const cand=(dn?P.H:P.L).filter(x=>x.i>iA&&x.i<iB);
+  const ext=(a,b,f)=>{let v=f==='max'?-Infinity:Infinity;for(let k=a;k<=b&&k<n;k++)v=f==='max'?Math.max(v,B[k].high):Math.min(v,B[k].low);return v};
+  const cols=pre?['#22d3ee','#60a5fa','#93c5fd']:['#f0b429','#a78bfa','#5eead4'];
+  const waves=[{name:pre+'대',a:{i:iA,p:A},b:{i:iB,p:Bp},col:cols[0]}];
+  if(cand.length){
+    const sc=cand.map(x=>({x,v:dn?x.p-ext(iA,x.i,'min'):ext(iA,x.i,'max')-x.p})).sort((a,b)=>b.v-a.v)[0];
+    if(sc&&sc.v>0){waves.push({name:pre+'소',a:{i:sc.x.i,p:sc.x.p},b:{i:iB,p:Bp},col:cols[1]});
+      const c2=cand.filter(x=>x.i>sc.x.i).map(x=>({x,v:dn?x.p-ext(x.i,x.i+20,'min'):ext(x.i,x.i+20,'max')-x.p})).sort((a,b)=>b.v-a.v)[0];
+      if(c2&&c2.v>0)waves.push({name:pre+'소소',a:{i:c2.x.i,p:c2.x.p},b:{i:iB,p:Bp},col:cols[2]})}
+  }
+  return waves;
+}
+function fibLevels(B,waves,iB,dn,side){
+  const n=B.length,after=iB+1<n?(dn?Math.max(...B.slice(iB+1).map(b=>b.high)):Math.min(...B.slice(iB+1).map(b=>b.low))):(dn?-Infinity:Infinity);
+  const out=[];waves.forEach(w=>R_LV.forEach(r=>{const p=w.b.p+(w.a.p-w.b.p)*r;out.push({w:w.name,r,p,used:dn?after>=p:after<=p,col:w.col,t0:B[w.a.i].time,side})}));return out;
+}
+function fibClusters(levels,t0){
+  const free=levels.filter(l=>!l.used).sort((a,b)=>a.p-b.p),cl=[];let g=[];
+  const flush=()=>{if(new Set(g.map(x=>x.w)).size>=2){const top=Math.max(...g.map(x=>x.p)),bot=Math.min(...g.map(x=>x.p));cl.push({top,bot,mid:(top+bot)/2,parts:g.map(x=>x.w+' '+x.r).join(' + '),side:g[0].side,t0})}g=[]};
+  free.forEach(l=>{if(g.length&&(l.p-g[0].p)/g[0].p*100>AC.tol)flush();g.push(l)});flush();return cl;
+}
 function autoFib(B,W=AC.W,L=AC.L){
   const n=B.length,s=Math.max(0,n-W);if(n-s<30)return null;
   let iH=s,iL=s;for(let i=s;i<n;i++){if(B[i].high>B[iH].high)iH=i;if(B[i].low<B[iL].low)iL=i}
   const down=iH<iL,d=down?-1:1,iA=down?iH:iL,iB=down?iL:iH;
   const A=down?B[iA].high:B[iA].low,Bp=down?B[iB].low:B[iB].high;
-  const P=pivots(B,L,s),cand=(down?P.H:P.L).filter(x=>x.i>iA&&x.i<iB);
-  const ext=(a,b,f)=>{let v=f==='max'?-Infinity:Infinity;for(let k=a;k<=b&&k<n;k++)v=f==='max'?Math.max(v,B[k].high):Math.min(v,B[k].low);return v};
-  const waves=[{name:'대',a:{i:iA,p:A},b:{i:iB,p:Bp},col:'#f0b429'}];
-  if(cand.length){
-    const sc=cand.map(x=>({x,v:down?x.p-ext(iA,x.i,'min'):ext(iA,x.i,'max')-x.p})).sort((a,b)=>b.v-a.v)[0];
-    if(sc&&sc.v>0){waves.push({name:'소',a:{i:sc.x.i,p:sc.x.p},b:{i:iB,p:Bp},col:'#a78bfa'});
-      const c2=cand.filter(x=>x.i>sc.x.i).map(x=>({x,v:down?x.p-ext(x.i,x.i+20,'min'):ext(x.i,x.i+20,'max')-x.p})).sort((a,b)=>b.v-a.v)[0];
-      if(c2&&c2.v>0)waves.push({name:'소소',a:{i:c2.x.i,p:c2.x.p},b:{i:iB,p:Bp},col:'#5eead4'})}
-  }
-  const after=iB+1<n?(down?ext(iB+1,n-1,'max'):ext(iB+1,n-1,'min')):(down?-Infinity:Infinity);
-  const levels=[];
-  waves.forEach(w=>R_LV.forEach(r=>{const p=w.b.p+(w.a.p-w.b.p)*r;levels.push({w:w.name,r,p,used:down?after>=p:after<=p,col:w.col,t0:B[w.a.i].time})}));
-  const free=levels.filter(l=>!l.used).sort((a,b)=>a.p-b.p),cl=[];
-  let g=[];const flush=()=>{if(new Set(g.map(x=>x.w)).size>=2){const top=Math.max(...g.map(x=>x.p)),bot=Math.min(...g.map(x=>x.p));cl.push({top,bot,mid:(top+bot)/2,parts:g.map(x=>x.w+' '+x.r).join(' + ')})}g=[]};
-  free.forEach(l=>{if(g.length&&(l.p-g[0].p)/g[0].p*100>AC.tol)flush();g.push(l)});flush();
-  // 반등(되돌림) 파동: 지지 피보 · 트랩 · 확장
-  let bounce=null;
+  const P=pivots(B,L,s);
+  const sideMain=down?'숏':'롱',sideCtr=down?'롱':'숏';
+  const wavesM=legWaves(B,P,iA,iB,down,'');
+  const levels=fibLevels(B,wavesM,iB,down,sideMain);
+  let cl=fibClusters(levels,B[iB].time),wavesC=[],bounce=null;
+  // 반대 방향 파동(반등): 큰 흐름 끝(iB) 뒤의 가장 먼 지점(iC)까지
   if(iB<n-3){
     let iC=iB+1;for(let k=iB+1;k<n;k++){if(down?B[k].high>B[iC].high:B[k].low<B[iC].low)iC=k}
     const C=down?B[iC].high:B[iC].low;
     if(Math.abs(C-Bp)>=.15*Math.abs(A-Bp)&&iC<n-1){
+      wavesC=legWaves(B,P,iB,iC,!down,'반등 ');
+      const lvC=fibLevels(B,wavesC,iC,!down,sideCtr);levels.push(...lvC);cl=cl.concat(fibClusters(lvC,B[iC].time));
       const lv=r=>C+(Bp-C)*r,l886=lv(.886);
       const broke=B.slice(iC+1).some(b=>(b.close-l886)*d>0);
-      const a2=(waves[waves.length-1]||waves[0]).a.p;
-      bounce={iB,iC,C,zone:[lv(.5),lv(.618)],stop:lv(.786),l886,trap:broke?[1.133,1.275,1.414].map(r=>({r,p:lv(r)})):[],extL:[1,1.618].map(r=>({r,p:C+(Bp-a2)*r})),side:down?'롱':'숏'};
+      const a2=(wavesM[wavesM.length-1]||wavesM[0]).a.p;
+      bounce={iB,iC,C,zone:[lv(.5),lv(.618)],stop:lv(.786),l886,trap:broke?[1.133,1.275,1.414].map(r=>({r,p:lv(r)})):[],extL:[1,1.618].map(r=>({r,p:C+(Bp-a2)*r})),side:sideCtr};
     }
   }
-  return{down,waves:waves.map(w=>({name:w.name,A:w.a.p,B:w.b.p,tA:B[w.a.i].time,tB:B[w.b.i].time,col:w.col})),levels,clusters:cl,bounce,tB:B[iB].time};
+  const W2=wavesM.concat(wavesC);
+  return{down,waves:W2.map(w=>({name:w.name,A:w.a.p,B:w.b.p,tA:B[w.a.i].time,tB:B[w.b.i].time,col:w.col})),levels,clusters:cl,bounce,tB:B[iB].time};
 }
 function autoTrend(B){
   const n=B.length,s=Math.max(0,n-AC.W),P=pivots(B,AC.L,s),tol=AC.tol/100,out={lines:[],zones:[]};
@@ -1302,11 +1322,12 @@ function gradeZones(X=AR){
   const tol=AC.tol/100,ex=[],uq=a=>[...new Set(a)];
   (X.box&&X.box.bx||[]).forEach(b=>{const m=(b.top+b.bot)/2;[['매물대 상단',b.top],['매물대 하단',b.bot],['매물대 0.5',m]].forEach(([n,p])=>ex.push({k:'box',n,top:p,bot:p}))});
   (X.ob||[]).forEach(o=>ex.push({k:'ob',d:o.d||0,n:o.tf==='컨플'?'OB 컨플루언스':(o.d>0?'+':'-')+o.tf.toUpperCase()+' OB',top:o.top,bot:o.bot}));
-  const hit=(t,b)=>{const d=(t+b)/2>last?-1:1;return ex.filter(e=>e.bot<=t*(1+tol)&&e.top>=b*(1-tol)&&(e.k!=='ob'||!e.d||e.d===d))},Z=[];
-  F.clusters.forEach(c=>{const h=hit(c.top,c.bot);Z.push({top:c.top,bot:c.bot,g:h.length?'A':'참고',parts:['클러스터('+c.parts+')',...uq(h.map(x=>x.n))]})});
-  F.levels.filter(l=>!l.used&&!F.clusters.some(c=>l.p>=c.bot&&l.p<=c.top)).forEach(l=>{const h=hit(l.p,l.p);if(h.some(x=>x.k==='box')&&h.some(x=>x.k==='ob'))Z.push({top:l.p,bot:l.p,g:'B',parts:[`${l.w}파동 ${l.r}`,...uq(h.map(x=>x.n))]})});
-  Z.forEach(z=>{z.mid=(z.top+z.bot)/2;z.side=z.mid>last?'숏':'롱';z.dist=(z.mid/last-1)*100});
-  return Z.sort((a,b)=>Math.abs(a.dist)-Math.abs(b.dist));
+  const hit=(t,b,sd)=>{const d=sd?(sd==='숏'?-1:1):(t+b)/2>last?-1:1;return ex.filter(e=>e.bot<=t*(1+tol)&&e.top>=b*(1-tol)&&(e.k!=='ob'||!e.d||e.d===d))},Z=[];
+  F.clusters.forEach(c=>{const h=hit(c.top,c.bot,c.side);Z.push({top:c.top,bot:c.bot,side:c.side,g:h.length?'A':'참고',parts:[(c.side==='롱'?'롱':'숏')+' 피보 클러스터('+c.parts+')',...uq(h.map(x=>x.n))]})});
+  F.levels.filter(l=>!l.used&&!F.clusters.some(c=>c.side===l.side&&l.p>=c.bot&&l.p<=c.top)).forEach(l=>{const h=hit(l.p,l.p,l.side);if(h.some(x=>x.k==='box')&&h.some(x=>x.k==='ob'))Z.push({top:l.p,bot:l.p,side:l.side,g:'B',parts:[`${l.w}파동 ${l.r}`,...uq(h.map(x=>x.n))]})});
+  Z.forEach(z=>{z.mid=(z.top+z.bot)/2;if(!z.side)z.side=z.mid>last?'숏':'롱';z.dist=(z.mid/last-1)*100});
+  // 롱 자리는 현재가 아래, 숏 자리는 위만 (반대편이면 이미 깨진 자리)
+  return Z.filter(z=>z.side==='롱'?z.bot<=last*(1+tol):z.top>=last*(1-tol)).sort((a,b)=>Math.abs(a.dist)-Math.abs(b.dist));
 }
 /* 날봉 매물대 박스(3화): 몸통이 오래 뭉친 구간 → 꼬리까지 묶고 0.5선, 오른쪽 연장. 7선(SMA7)으로 국면 판정 */
 function detectBoxes(D){
@@ -1371,7 +1392,7 @@ async function runAuto(){
     const F=autoFib(B);AR.fib=F;
     if(F){
       F.levels.forEach(l=>{if(l.used&&!AC.used)return;it.push({k:'seg',t0:l.t0,t1:null,p:l.p,c:l.used?l.col+'55':l.col+'cc',w:1,dash:l.used?[2,4]:[],label:`${l.w} ${l.r}${l.used?' (씀)':''}`,lpos:'left'})});
-      F.clusters.forEach(c=>{const th=Math.max(c.top-c.bot,c.mid*AC.tol/400);it.push({k:'box',t0:F.tB,t1:null,top:c.mid+th/2,bot:c.mid-th/2,fill:'rgba(255,255,255,.16)',stroke:'rgba(255,255,255,.7)',label:'클러스터 '+c.parts})});
+      F.clusters.forEach(c=>{const th=Math.max(c.top-c.bot,c.mid*AC.tol/400);it.push({k:'box',t0:c.t0||F.tB,t1:null,top:c.mid+th/2,bot:c.mid-th/2,fill:'rgba(255,255,255,.16)',stroke:'rgba(255,255,255,.7)',label:(c.side==='롱'?'롱':'숏')+' 클러스터 '+c.parts})});
       F.waves.forEach(w=>it.push({k:'line',t0:w.tA,p0:w.A,t1:w.tB,p1:w.B,c:w.col+'66',w:1,dash:[3,3]}));
       const bo=F.bounce;
       if(bo){const t0=B[bo.iC].time;
@@ -1827,9 +1848,9 @@ setInterval(()=>{if(page==='coin'&&!document.hidden)loadDash()},60000);
 setInterval(()=>{if(!document.hidden)refreshMarket()},20000);
 
 /* ---------- 매매일지 ---------- */
-const JF=['id','date','contract','side','tf','entry','sl','tp','qty','exit','pnl','reason','review'];
+const JF=['id','date','contract','trk','side','tf','entry','sl','tp','qty','exit','pnl','reason','review'];
 const jAll=()=>store.get('journal',[]);
-function jFill(o){JF.forEach(k=>$('#j_'+k).value=o[k]??'');$('#j_side').value=o.side||'long';$('#j_rule').checked=!!o.rule;$('#jFormTitle').textContent=o.id?'기록 수정':'새 매매 기록'}
+function jFill(o){JF.forEach(k=>$('#j_'+k).value=o[k]??'');$('#j_side').value=o.side||'long';$('#j_trk').value=o.trk||'mine';$('#j_rule').checked=!!o.rule;$('#jFormTitle').textContent=o.id?'기록 수정':'새 매매 기록'}
 function jReset(){jFill({date:nowLocal(),contract:S.contract,side:'long'})}
 function derive(t){
   const dir=t.side==='short'?-1:1,E=num(t.entry),SL=num(t.sl),TP=num(t.tp),X=num(t.exit),Q=num(t.qty),risk=Math.abs(E-SL);
@@ -1855,7 +1876,7 @@ function renderJournal(){
   const q=$('#jSearch').value.trim().toLowerCase();
   const rows=all.filter(t=>!q||JF.some(k=>String(t[k]??'').toLowerCase().includes(q)));
   $('#jRows').innerHTML=rows.length?rows.map(t=>{const d=derive(t);return`<tr>
-    <td style="white-space:nowrap">${esc(String(t.date).replace('T',' '))}</td><td>${esc(t.contract)}<br><small class="mut">${esc(t.tf)}</small></td><td>${t.side==='short'?'숏':'롱'}</td>
+    <td style="white-space:nowrap">${esc(String(t.date).replace('T',' '))}<br><small class="${t.trk==='inst'?'warn':'mut'}">${t.trk==='inst'?'강사 따라':'내 매매'}</small></td><td>${esc(t.contract)}<br><small class="mut">${esc(t.tf)}</small></td><td>${t.side==='short'?'숏':'롱'}</td>
     <td class="n">${esc(t.entry)}<br><small class="bad">${esc(t.sl)}</small> / <small class="ok">${esc(t.tp||'–')}</small></td>
     <td class="n">${isFinite(d.plan)?'1 : '+d.plan.toFixed(2):'–'}</td>
     <td class="n ${d.R>0?'ok':d.R<0?'bad':''}">${isFinite(d.R)?sgn(d.R)+'R':d.closed?'–':'<span class="mut">진행 중</span>'}</td>
@@ -1868,6 +1889,7 @@ function renderJournal(){
   const Rs=closed.map(c=>c.R).filter(isFinite),pnls=closed.map(c=>c.pnl).filter(isFinite),plans=all.map(t=>derive(t).plan).filter(isFinite);
   const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN,sum=pnls.reduce((x,y)=>x+y,0);
   const st=[['기록 / 종료',`${all.length} / ${closed.length}`],['승률',closed.length?(wins/closed.length*100).toFixed(1)+'%':'–'],['평균 결과',Rs.length?sgn(avg(Rs))+'R':'–'],['평균 계획 손익비',plans.length?'1 : '+avg(plans).toFixed(2):'–'],['누적 손익',pnls.length?(sum>0?'+':'')+fmt(sum)+' USDT':'–'],['원칙 준수율',all.length?(all.filter(t=>t.rule).length/all.length*100).toFixed(0)+'%':'–']];
+  for(const[tk,nm]of[['inst','강사 따라'],['mine','내 매매']]){const c=closed.filter(x=>(x.t.trk||'mine')===tk),r=c.map(x=>x.R).filter(isFinite);st.push([nm,c.length?`${c.length}건 · 승률 ${(c.filter(x=>(isFinite(x.pnl)?x.pnl:x.R)>0).length/c.length*100).toFixed(0)}% · 평균 ${r.length?sgn(avg(r))+'R':'–'}`:'아직 없음'])}
   $('#jStats').innerHTML=st.map(([k,v])=>`<div class="stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
   eqData=closed.slice().reverse().map(c=>c.pnl).filter(isFinite);drawEq();
 }
