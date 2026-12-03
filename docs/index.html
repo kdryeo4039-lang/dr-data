@@ -364,6 +364,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
           <label>하루 최대 매매 수<input id="r_trades" inputmode="numeric"></label><label>하루 손실 한도 R<input id="r_dayR" inputmode="decimal"></label>
           <label>매매 시작 시각 (시)<input id="r_h0" inputmode="numeric"></label><label>매매 끝 시각 (시)<input id="r_h1" inputmode="numeric"></label>
           <label>펀딩 정산 전 피할 시간 (분)<input id="r_fund" inputmode="numeric"></label>
+          <label>날봉 반대 방향 단타<select id="r_ctr"><option value="half">½R로 허용</option><option value="full">1R로 허용</option><option value="block">막기</option></select></label>
         </div></details>
       <h3 style="margin:10px 0 4px">직접 판단</h3>
       <div class="checks" id="checkList"></div>
@@ -1583,6 +1584,7 @@ function dayState(){const td=todayTrades(),R=td.map(t=>derive(t).R).filter(isFin
   const left=RU.trades-td.length,rLeft=R-RU.dayR;return{n:td.length,R,left,rLeft,stop:left<=0||rLeft<=0}}
 function rAuto(sd){const why=[];let m=1;const td=TD[S.source+S.contract];
   if(td&&td.T4){const H=h4Side(sd,td.T4);if(H.size==='½R'){m=.5;why.push('4H 역추세')}}else why.push('4H 확인 중');
+  if(td&&td.rg&&RU.ctr==='half'){const D=daySide(td.rg);if(!D.rest&&D.allow.length&&!D.allow.includes(sd)){m=.5;why.push('날봉 반대 단타')}}
   const st=streak();if(st.half){m=.5;why.push(`3연패 뒤 (2연승까지 ½R, 지금 ${st.wr}연승)`)}
   return{m,why}}
 let tdTry=0;
@@ -1704,7 +1706,8 @@ function renderCheck(){$('#checkList').innerHTML=store.get('check2',DEF_CHECK).m
 $('#editCheck').addEventListener('click',()=>{const e=$('#checkEdit');e.hidden=!e.hidden;$('#checkText').value=store.get('check2',DEF_CHECK).join('\n')});
 $('#saveCheck').addEventListener('click',()=>{store.set('check2',$('#checkText').value.split('\n').map(s=>s.trim()).filter(Boolean));renderCheck();$('#checkEdit').hidden=true});
 /* 자동 채점 체크리스트 */
-const RU=Object.assign({rr:1.5,risk:1,trades:3,dayR:-2,h0:23,h1:2,fund:15},store.get('rules',{}));
+const RU=Object.assign({rr:1.5,risk:1,trades:3,dayR:-2,h0:23,h1:2,fund:15,ctr:'half'},store.get('rules',{}));
+$('#r_ctr').value=RU.ctr;$('#r_ctr').addEventListener('change',e=>{RU.ctr=e.target.value;store.set('rules',RU);for(const k in TD)delete TD[k];renderSpot();calc()});
 ['rr','risk','trades','dayR','h0','h1','fund'].forEach(k=>{const el=$('#r_'+k);el.value=RU[k];el.addEventListener('change',()=>{const v=num(el.value);if(isFinite(v)){RU[k]=v;store.set('rules',RU);renderAutoCheck()}else el.value=RU[k]})});
 function supportLevels(X=AR){
   const L=[],nowS=Date.now()/1000,lastT=S.bars.length?S.bars[S.bars.length-1].time:nowS;
@@ -2003,14 +2006,15 @@ function h4Side(sd,T4){if(!T4)return{t:'—',size:'1R',cls:''};
   const sig=T4.dp?T4.dp.recent(sd==='롱'?1:-1):null;
   return{t:(same?'순방향':T4.dir==='중립'?'중립':'역추세')+(sig?` + ${sig.k}`:''),size:same||T4.dir==='중립'?'1R':'½R',cls:same?'ok':T4.dir==='중립'?'':'warn',sig}}
 function verdict(sd,ctx,plan){
-  const D=daySide(ctx.rg),H=h4Side(sd,ctx.T4),dayOk=D.allow.includes(sd);
+  const D=daySide(ctx.rg),H=h4Side(sd,ctx.T4),ctr=!D.allow.includes(sd)&&!D.rest&&D.allow.length&&RU.ctr!=='block',dayOk=D.allow.includes(sd)||ctr;
+  if(ctr){H.size=RU.ctr==='full'?H.size:'½R';H.t='날봉 반대 단타 · '+H.t;H.cls='warn'}
   let k,t;
   if(!dayOk){k='no';t=D.rest?'쉼 — 날봉이 쉬는 구간':`패스 — 날봉은 ${D.allow[0]||'—'} 방향`}
   else if(!plan){k='wait';t='대기 — 1H에 A·B급 자리가 아직 없음'}
   else if(isFinite(plan.net)&&plan.net<RU.rr){k='no';t=`패스 — 손익비 ${plan.net.toFixed(2)}R (기준 ${RU.rr} 미달)`}
   else if(plan.st.k==='bad'){k='no';t='패스 — 자리가 깨짐 (1H가 자리 밖에서 마감)'}
   else{const st=plan.st.t.split(' — ')[0];k=plan.st.k==='ok'?'go':'wait';t=`${k==='go'?'진입 검토':plan.st.k==='now'?'도착 · 1H 마감 대기':'자리 대기'} — ${plan.z.g}급 ${fmtP(plan.z.bot)}${plan.z.top!==plan.z.bot?'~'+fmtP(plan.z.top):''} · ${st} · ${H.size}`}
-  return{sd,k,t,day:dayOk?'○ '+D.txt:'✕ '+D.txt,h4:H.t+' → '+H.size,h4cls:H.cls,h1:plan?`${plan.z.g}급 ${plan.st.t.split(' — ')[0]}`:'자리 없음'}}
+  return{sd,k,t,ctr,day:ctr?'△ 반대 단타 — '+D.txt:dayOk?'○ '+D.txt:'✕ '+D.txt,h4:H.t+' → '+H.size,h4cls:H.cls,h1:plan?`${plan.z.g}급 ${plan.st.t.split(' — ')[0]}`:'자리 없음'}}
 function verdictHTML(vs){const ic={go:'✅',wait:'⏳',no:'⛔'};
   return`<table class="vdt"><tr><th></th><th>① 날봉 (방향)</th><th>② 4H (크기)</th><th>③ 1H (자리)</th><th>결론</th></tr>${vs.map(v=>`<tr class="v-${v.k}"><td><b class="${v.sd==='롱'?'up':'dn'}">${v.sd}</b></td><td>${esc(v.day)}</td><td class="${v.h4cls}">${esc(v.h4)}</td><td>${esc(v.h1)}</td><td><b>${ic[v.k]} ${esc(v.t)}</b></td></tr>`).join('')}</table>`}
 // 터미널용: 날봉·4H 맥락을 2분마다 다시 계산
