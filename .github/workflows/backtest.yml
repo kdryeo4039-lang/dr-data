@@ -55,7 +55,7 @@ jobs:
           FROM=$F python collect/bt/sim.py recent_no15 bt_out/*_no15_*.json
       - name: 결과를 bt-results 브랜치로
         run: |
-          mkdir -p /tmp/pub && cp -r bt_res bt_out /tmp/pub/
+          mkdir -p /tmp/pub && cp -r bt_res bt_out bt_data /tmp/pub/
           cd /tmp/pub && git init -q && git checkout -q -b bt-results
           git config user.name "dr-bot" && git config user.email "dr-bot@users.noreply.github.com"
           git add -A && git commit -qm "backtest $(date -u +%F)"
