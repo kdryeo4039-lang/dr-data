@@ -1,0 +1,304 @@
+/* DR 강사 자리 봇 — Cloudflare Worker (무료 플랜)
+ *
+ * 하는 일
+ *  1) 텔레그램으로 전달받은 강사 글(종합분석 등)에서 롱·숏 가격 자리를 뽑아 비공개 저장소(KV)에 등록
+ *  2) 매분: 가격이 자리 근처(기본 1.5%)에 오면 주문서 알림
+ *  3) 매시 정각 직후: 1H 마감 확인(꼬리는 자리에 닿고 몸통은 자리 안에서 마감) → "진입 검토" + 주문서
+ *                    1H가 자리 밖에서 마감 → "자리 깨짐, 미체결 주문 취소"
+ *  4) 주문서 = 1R 정액 수량 · Gate 계약 수 · 추천 레버리지 · 증거금 · 손절(1H 박스 바깥) · 익절(반대편 강사 자리 또는 2R/4R)
+ *  주문은 넣지 않는다. 사람이 Gate에서 직접 넣는다.
+ *
+ * 필요한 설정 (Cloudflare 대시보드 → 이 Worker → 설정)
+ *  - KV 바인딩: 이름 DR
+ *  - 비밀 값: TG_TOKEN(봇 토큰), WEBHOOK_SECRET(아무 긴 문자열), TG_CHAT(내 채팅 ID, /id 로 확인), NTFY_TOPIC(선택)
+ *  - 트리거 → Cron: * * * * *
+ *  - 처음 한 번: https://<워커 주소>/setup?key=<WEBHOOK_SECRET> 열기 → 텔레그램 웹훅 연결
+ */
+
+const GATE = 'https://api.gateio.ws/api/v4/futures/usdt/';
+const FM = 0.0002, FT = 0.0005;
+const DEF = { seed: 1000, risk: 1, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 72 };
+
+export default {
+  async fetch(req, env) {
+    const u = new URL(req.url);
+    if (u.pathname === '/setup') {
+      if (!env.WEBHOOK_SECRET || u.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('key가 맞지 않아요', { status: 403 });
+      const r = await tg(env, 'setWebhook', { url: `${u.origin}/tg`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message'] });
+      return new Response('웹훅 연결: ' + JSON.stringify(r), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    }
+    if (u.pathname === '/tg' && req.method === 'POST') {
+      if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) return new Response('no', { status: 403 });
+      const up = await req.json().catch(() => null);
+      const m = up && up.message;
+      if (m) await onMessage(env, m).catch(e => say(env, '오류: ' + e.message, m.chat.id));
+      return new Response('ok');
+    }
+    return new Response('DR 강사 자리 봇', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  },
+  async scheduled(ev, env, ctx) { ctx.waitUntil(tick(env)); },
+};
+
+/* ---------- 텔레그램 ---------- */
+async function tg(env, method, body) {
+  const r = await fetch(`https://api.telegram.org/bot${env.TG_TOKEN}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return r.json().catch(() => ({}));
+}
+async function say(env, text, chat) {
+  const id = chat || env.TG_CHAT;
+  if (id) await tg(env, 'sendMessage', { chat_id: id, text: text.slice(0, 4000), disable_web_page_preview: true });
+}
+async function push(env, title, text, pri = 4) {
+  await say(env, `🔔 ${title}\n\n${text}`);
+  if (env.NTFY_TOPIC) await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ topic: env.NTFY_TOPIC, title, message: new TextDecoder().decode(new TextEncoder().encode(text).slice(0, 3800)), priority: pri }) }).catch(() => {});
+}
+
+/* ---------- 저장소 ---------- */
+const getJ = async (env, k, d) => { const v = await env.DR.get(k); return v ? JSON.parse(v) : d; };
+const putJ = (env, k, v) => env.DR.put(k, JSON.stringify(v));
+const cfgOf = async env => Object.assign({}, DEF, await getJ(env, 'cfg', {}));
+
+/* ---------- 메시지 처리 ---------- */
+async function onMessage(env, m) {
+  const chat = String(m.chat.id), text = (m.text || m.caption || '').trim();
+  if (text === '/id' || text === '/start') return say(env, `내 채팅 ID: ${chat}\nCloudflare 비밀 값 TG_CHAT에 이 숫자를 넣으세요.`, chat);
+  if (!env.TG_CHAT || chat !== String(env.TG_CHAT)) return say(env, '등록된 채팅이 아니에요. /id 로 채팅 ID를 확인해 TG_CHAT에 넣으세요.', chat);
+  const cfg = await cfgOf(env);
+  const cmd = text.split(/\s+/);
+  if (/^\/(도움|help)$/.test(cmd[0])) return say(env, HELP);
+  if (/^\/(시드|seed)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.seed = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `시드 ${cfg.seed} USDT · 1R = ${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT`); }
+  if (/^\/(리스크|risk)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.risk = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `1R = 시드의 ${cfg.risk}% = ${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT`); }
+  if (/^\/(반대|ctr)$/.test(cmd[0]) && ['half', 'full', 'block', '½', '1', '막기'].includes(cmd[1])) {
+    cfg.ctr = { '½': 'half', '1': 'full', '막기': 'block' }[cmd[1]] || cmd[1]; await putJ(env, 'cfg', cfg);
+    return say(env, `날봉 반대 방향 자리: ${{ half: '½R', full: '1R', block: '알림 안 함' }[cfg.ctr]}`);
+  }
+  if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 1R ${cfg.risk}% (${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT) · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · ${cfg.c}`);
+  const Z = await getJ(env, 'zones', []);
+  if (/^\/(자리|list)$/.test(cmd[0])) return say(env, Z.length ? Z.map(zLine).join('\n') : '등록된 자리가 없어요.');
+  if (/^\/(삭제|del)$/.test(cmd[0])) {
+    const ids = cmd.slice(1).map(Number); const left = cmd[1] === '전부' ? [] : Z.filter(z => !ids.includes(z.id));
+    await putJ(env, 'zones', left); return say(env, `${Z.length - left.length}개 지웠어요. 남은 자리 ${left.length}개`);
+  }
+  if (/^\/(추가|add)$/.test(cmd[0])) {   // /추가 숏 64500 65500
+    const sd = cmd[1] === '롱' || cmd[1] === 'long' ? '롱' : '숏', lo = +cmd[2], hi = +(cmd[3] || cmd[2]);
+    if (!(lo > 0)) return say(env, '형식: /추가 숏 64500 65500');
+    return register(env, cfg, [{ sd, lo: Math.min(lo, hi), hi: Math.max(lo, hi), txt: '직접 추가' }], '직접 추가');
+  }
+  if (text.startsWith('/')) return say(env, HELP);
+  // 그 밖의 글 = 강사 글로 보고 자리 해석
+  const px = await lastPrice(cfg.c);
+  const found = parseZones(text, px);
+  if (!found.length) return say(env, `가격 자리를 못 찾았어요 (현재가 ${fmt(px)} 기준 ±8% 안의 숫자 자리만 봐요).\n이름으로만 적힌 자리(예: 4H 녹색선)는 /추가 숏 64500 65500 처럼 직접 넣어 주세요.`);
+  return register(env, cfg, found, (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글');
+}
+
+async function register(env, cfg, found, src) {
+  const Z = await getJ(env, 'zones', []);
+  let id = Z.reduce((a, z) => Math.max(a, z.id), 0);
+  const now = Date.now() / 1000, added = [];
+  for (const f of found) {
+    const dup = Z.find(z => z.sd === f.sd && z.lo <= f.hi * 1.001 && z.hi >= f.lo * 0.999);
+    if (dup) { dup.exp = now + cfg.life * 3600; continue; }
+    const z = { id: ++id, sd: f.sd, lo: f.lo, hi: f.hi, txt: f.txt, t: now, exp: now + cfg.life * 3600, near: false, st: 'new' };
+    Z.push(z); added.push(z);
+  }
+  await putJ(env, 'zones', Z);
+  const mk = await market(cfg.c);
+  const lines = [`[강사 자리 등록] ${src} · ${added.length}개 새로 등록 (전체 ${Z.length}개)`, `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name} → ${mk.allow.join('·') || '쉼'}`, ''];
+  for (const z of added) lines.push(zLine(z), sheet(z, mk, cfg, Z, 'limit').text, '');
+  lines.push('틀린 자리는 /삭제 번호, 빠진 자리는 /추가 숏 64500 65500');
+  return say(env, lines.join('\n'));
+}
+const zLine = z => `#${z.id} ${z.sd} ${fmt(z.lo)}${z.hi !== z.lo ? '~' + fmt(z.hi) : ''}${z.st === 'new' ? '' : ' (' + z.st + ')'} — ${z.txt}`;
+
+const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·숏 가격 자리를 등록해요.
+/자리 — 등록된 자리 보기
+/삭제 3 5 — 번호로 지우기 (/삭제 전부)
+/추가 숏 64500 65500 — 직접 추가
+/시드 1000 · /리스크 1 — 1R 정하기
+/반대 ½ | 1 | 막기 — 날봉 반대 방향 자리 크기
+/설정 — 지금 설정 보기`;
+
+/* ---------- 강사 글 해석 (백테스트에 쓴 방식과 같음) ---------- */
+const PART = { '초반': [0, .33], '중반': [.33, .66], '후반': [.66, .99] };
+function parseZones(raw, px) {
+  const t = raw.normalize('NFKC'); let sec = null; const out = [];
+  for (const line0 of t.split('\n')) {
+    const line = line0.trim();
+    if (line.includes('위쪽 자리')) sec = '숏'; else if (line.includes('아래쪽 자리')) sec = '롱';
+    else if (line.includes('큰 그림') || line.includes('정리하면')) sec = null;
+    if (/속슬|SOXL|하이닉스|이더|ETH|나스닥|솔라나/i.test(line)) continue;          // BTC 이외 종목 줄은 건너뜀
+    const hasL = line.includes('롱'), hasS = line.includes('숏'), res = line.includes('저항'), sup = line.includes('지지');
+    const sd = hasL && !hasS ? '롱' : hasS && !hasL ? '숏' : sec || (res && !sup ? '숏' : sup && !res ? '롱' : null);
+    if (!sd) continue;
+    for (const [lo, hi] of levelsIn(line)) {
+      const mid = (lo + hi) / 2;
+      if (mid < px * 0.92 || mid > px * 1.08) continue;
+      if (sd === '롱' && lo > px * 1.002) continue;
+      if (sd === '숏' && hi < px * 0.998) continue;
+      out.push({ sd, lo, hi, txt: line.slice(0, 60) });
+    }
+  }
+  // 같은 방향 겹치는 자리는 합침
+  const m = [];
+  for (const z of out.sort((a, b) => a.lo - b.lo)) {
+    const p = m.find(x => x.sd === z.sd && x.lo <= z.hi && x.hi >= z.lo);
+    if (p) { p.lo = Math.min(p.lo, z.lo); p.hi = Math.max(p.hi, z.hi); } else m.push({ ...z });
+  }
+  return m;
+}
+function levelsIn(line) {
+  let s = line; const out = [];
+  const RNG = /(\d{2,3}(?:\.\d{1,2})?)\s*[Kk]?\s*(초반|중반|후반)?\s*[~\-–]\s*(\d{2,3}(?:\.\d{1,2})?)\s*[Kk]\s*(초반|중반|후반)?/g;
+  for (const m of [...s.matchAll(RNG)]) {
+    const lo = +m[1] + (m[2] ? PART[m[2]][0] : 0), hi = +m[3] + (m[4] ? PART[m[4]][1] : 0);
+    out.push([lo * 1000, hi * 1000]); s = s.replace(m[0], ' ');
+  }
+  for (const m of [...s.matchAll(/(\d{2,3}(?:\.\d{1,2})?)\s*[Kk]\s*(초반|중반|후반|부근|대)?/g)]) {
+    const a = +m[1], pa = m[2];
+    if (PART[pa]) out.push([(a + PART[pa][0]) * 1000, (a + PART[pa][1]) * 1000]);
+    else if (a === Math.floor(a) && pa !== '부근') out.push([a * 1000, a * 1000 + 300]);
+    else out.push([a * 1000 - 100, a * 1000 + 100]);
+    s = s.replace(m[0], ' ');
+  }
+  for (const m of [...s.matchAll(/(?<![\d.,])(\d{2},\d{3}(?:\.\d)?|\d{5}(?:\.\d)?)(?![\d,])/g)]) {
+    const v = +m[1].replace(',', ''); if (v >= 10000 && v <= 300000) out.push([v - 50, v + 50]);
+  }
+  return out;
+}
+
+/* ---------- 시세 ---------- */
+async function gate(path) { const r = await fetch(GATE + path, { headers: { 'user-agent': 'dr-bot' } }); if (!r.ok) throw new Error('Gate ' + r.status); return r.json(); }
+async function lastPrice(c) { const t = await gate(`tickers?contract=${c}`); return +t[0].last; }
+const bars = j => j.map(k => ({ t: +k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c })).sort((a, b) => a.t - b.t);
+async function market(c) {
+  const [h1, d1, info, last] = await Promise.all([gate(`candlesticks?contract=${c}&interval=1h&limit=400`), gate(`candlesticks?contract=${c}&interval=1d&limit=200`), gate(`contracts/${c}`), lastPrice(c)]);
+  const H = bars(h1), D = bars(d1), core = coreState(D);
+  const allow = core.st === 'T' ? [core.d > 0 ? '롱' : '숏'] : core.st === 'R' ? boxSide(core.box, last) : [];
+  return { c, H, D, last, core, allow, rest: core.st !== 'T' && !(core.st === 'R' && allow.length), qm: +info.quanto_multiplier || 0.0001, levMax: +info.leverage_max || 100, prec: decimals(info.order_price_round) };
+}
+const decimals = s => { s = String(s || '0.1'); return s.includes('.') ? s.split('.')[1].replace(/0+$/, '').length || 0 : 0; };
+function boxSide(b, L) { const p = (L - b.bot) / (b.top - b.bot); return p >= .7 ? ['숏'] : p <= .3 ? ['롱'] : []; }
+
+/* CORE 1탄 7선 판정 (사이트와 같은 규칙, 마감된 날봉만) */
+function coreState(D) {
+  const k = D.length - 2, C = D.map(b => b.c), s7 = C.map((_, i) => i >= 6 ? C.slice(i - 6, i + 1).reduce((a, b) => a + b, 0) / 7 : null);
+  const side = x => C[x] > s7[x] ? 1 : -1, sl = x => s7[x] > s7[x - 1] ? 1 : -1;
+  const hi = (a, b) => Math.max(...D.slice(a, b + 1).map(x => x.h)), lo = (a, b) => Math.min(...D.slice(a, b + 1).map(x => x.l));
+  let st = null, d = 0, n = 0, t0 = 0, x0 = 0, box = null;
+  for (let x = 8; x <= k; x++) {
+    const sd = side(x);
+    if (!st) { if (sd === sl(x) && sd === side(x - 1) && sd === sl(x - 1)) { st = 'T'; d = sd; t0 = x; } continue; }
+    if (st === 'T') { if (sd === -d) { st = 'X'; n = 1; x0 = x; } }
+    else if (st === 'X') { if (sd === -d) { n++; if (n >= 3) { st = 'R'; const a = Math.max(t0, x0 - 15); box = d < 0 ? { top: hi(x0, x), bot: lo(a, x) } : { top: hi(a, x), bot: lo(x0, x) }; } } else st = 'T'; }
+    else if (st === 'R') { const c = C[x]; if (c > box.top || c < box.bot) { st = 'B'; d = c > box.top ? 1 : -1; n = 1; x0 = x; } }
+    else { const c = C[x], out = d > 0 ? c > box.top : c < box.bot; if (out) { n++; if (n >= 3) { st = 'T'; t0 = x0; } } else if (d > 0 ? c < box.bot : c > box.top) { d = -d; n = 1; x0 = x; } else st = 'R'; }
+  }
+  const name = !st ? '판정 전' : st === 'T' ? (d > 0 ? '상승 추세' : '하락 추세') : st === 'X' ? `전환 판정 중 ${n}/3` : st === 'R' ? '횡보' : `박스 이탈 판정 중 ${n}/3`;
+  return { st, d, n, box, name };
+}
+
+/* ---------- 손절·익절·주문서 ---------- */
+function atr(H, n = 14) { const r = H.slice(-n - 1); let s = 0; for (let i = 1; i < r.length; i++) s += Math.max(r[i].h - r[i].l, Math.abs(r[i].h - r[i - 1].c), Math.abs(r[i].l - r[i - 1].c)); return s / Math.max(1, r.length - 1); }
+function boxStop(H, z) {   // 자리 가격대를 지나간 1H 봉이 뭉친 최근 구간(4봉 이상)을 꼬리까지 묶어 그 바깥
+  const d = z.sd === '롱' ? 1 : -1, lo = z.lo * 0.998, hi = z.hi * 1.002;
+  const hit = H.slice(-240).filter(b => b.l <= hi && b.h >= lo).map(b => b.t);
+  let sl = null;
+  if (hit.length) {
+    const run = [hit[hit.length - 1]];
+    for (let i = hit.length - 2; i >= 0; i--) { if (run[run.length - 1] - hit[i] <= 4 * 3600) run.push(hit[i]); else break; }
+    if (run.length >= 4) {
+      const span = H.filter(b => b.t >= Math.min(...run) && b.t <= Math.max(...run));
+      const bh = Math.max(...span.map(b => b.h)), bl = Math.min(...span.map(b => b.l));
+      sl = d < 0 ? (bh > z.hi ? bh * 1.001 : null) : (bl < z.lo ? bl * 0.999 : null);
+    }
+  }
+  if (!sl) { const buf = Math.max(z.hi * 0.0015, atr(H)); sl = d < 0 ? z.hi + buf : z.lo - buf; }
+  return sl;
+}
+function sheet(z, mk, cfg, Z, mode, entryPx, wickSL) {
+  const d = z.sd === '롱' ? 1 : -1, P = mk.prec, f = v => fmt(v, P);
+  const E = entryPx || (d > 0 ? z.hi : z.lo);                      // 지정가는 자리 앞쪽 끝
+  let SL = boxStop(mk.H, z); if (wickSL) SL = d > 0 ? Math.min(SL, wickSL) : Math.max(SL, wickSL);
+  const ctr = !mk.allow.includes(z.sd) && !mk.rest;
+  const mult = ctr ? (cfg.ctr === 'full' ? 1 : 0.5) : 1, R1 = cfg.seed * cfg.risk / 100 * mult;
+  const fe = mode === 'limit' ? FM : FT, lossU = (E - SL) * d + fe * E + FT * SL;
+  if (!(lossU > 0)) return { text: '(손절 계산 실패 — 자리 범위를 확인하세요)' };
+  const risk = Math.abs(E - SL);
+  // 익절: 반대편 강사 자리 중 1.5R 이상 떨어진 가장 가까운 곳, 없으면 2R / 4R
+  const opp = Z.filter(o => o.sd !== z.sd).map(o => d > 0 ? o.lo : o.hi).filter(p => (p - E) * d >= 1.5 * risk).sort((a, b) => (a - b) * d);
+  const tp1 = opp[0] || E + d * 2 * risk, tp2 = opp[1] || (opp[0] ? E + d * Math.max(4 * risk, Math.abs(opp[0] - E) * 1.6) : E + d * 4 * risk);
+  const Q = R1 / lossU, cts = Math.floor(Q / mk.qm), notional = Q * E, stopPct = risk / E * 100, mmr = 0.005;
+  const minLev = notional / cfg.seed, lev = Math.min(mk.levMax, Math.max(Math.ceil(minLev), Math.min(10, Math.floor(1 / (2 * risk / E + mmr))), 1));
+  const margin = notional / lev, liq = d > 0 ? E * (1 - 1 / lev + mmr) : E * (1 + 1 / lev - mmr);
+  const g = p => ((p - E) * d - fe * E - FM * p) / lossU, r1 = g(tp1), r2 = g(tp2), half = cts >= 2 ? Math.floor(cts / 2) : cts;
+  const buy = d > 0 ? '매수' : '매도', sell = d > 0 ? '매도' : '매수';
+  const lines = [
+    `${z.sd} ${mode === 'limit' ? '지정가' : '시장가(1H 마감 확인)'} · ${ctr ? '날봉 반대 단타 → ' + (mult < 1 ? '½R' : '1R') : '날봉 방향 → 1R'}`,
+    `진입 ${f(E)} · 손절 ${f(SL)} (${stopPct.toFixed(2)}%, 1H 박스 바깥)`,
+    `1차 익절 ${f(tp1)} (${r1.toFixed(1)}R) · 완익 ${f(tp2)} (${r2.toFixed(1)}R)${opp[0] ? ' — 반대편 강사 자리' : ''}`,
+    `1R ${R1.toFixed(2)} USDT · ${cts}계약 · ${lev}x 격리 · 증거금 ${margin.toFixed(2)} (시드의 ${(margin / cfg.seed * 100).toFixed(1)}%)`,
+    `① ${mode === 'limit' ? '지정가' : '시장가'} ${buy} ${f(E)} × ${cts}계약`,
+    `② 손절: 조건부 시장가 ${sell} · 트리거 ${f(SL)} · 감소 전용`,
+    `③ 익절: 지정가 ${sell} ${f(tp1)} × ${half}계약 · 나머지 ${f(tp2)} · 감소 전용`,
+    `④ 1차 체결되면 손절을 ${f(E)}(본절)로`,
+    `예상 청산 ${f(liq)}${cts < 1 ? '\n⚠ 1계약도 안 돼요 — 1R을 키우거나 이 자리는 패스' : ''}`,
+  ];
+  return { text: lines.join('\n'), E, SL };
+}
+
+/* ---------- 매분 실행 ---------- */
+async function tick(env) {
+  if (!env.TG_CHAT) return;
+  const cfg = await cfgOf(env); let Z = await getJ(env, 'zones', []);
+  const now = Date.now() / 1000; let dirty = false;
+  const live = Z.filter(z => z.exp > now && z.st !== 'done');
+  if (live.length !== Z.length) { Z = live; dirty = true; }
+  if (!Z.length) { if (dirty) await putJ(env, 'zones', Z); return; }
+  const st = await getJ(env, 'st', { lastBar: 0 });
+  const last = await lastPrice(cfg.c);
+  // 근접 알림
+  let mk = null;
+  for (const z of Z) {
+    const edge = z.sd === '롱' ? z.hi : z.lo, dist = Math.abs(last - edge) / last * 100;
+    const inside = last >= z.lo && last <= z.hi;
+    if (!z.near && (dist <= cfg.near || inside)) {
+      mk = mk || await market(cfg.c);
+      if (cfg.ctr === 'block' && !mk.allow.includes(z.sd) && !mk.rest) { z.near = true; dirty = true; continue; }
+      await push(env, `${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sheet(z, mk, cfg, Z, 'limit').text}`, 4);
+      z.near = true; dirty = true;
+    }
+  }
+  // 1H 마감 확인 (새 1시간봉이 마감됐을 때 한 번)
+  const hourStart = Math.floor(now / 3600) * 3600, closedBar = hourStart - 3600;
+  if (closedBar > st.lastBar && now - hourStart >= 20) {
+    mk = mk || await market(cfg.c);
+    const b = mk.H.filter(x => x.t === closedBar)[0];
+    if (b) {
+      for (const z of Z) {
+        if (z.t > b.t + 3600) continue;              // 등록 전 봉은 안 봄
+        const d = z.sd === '롱' ? 1 : -1, rng = b.h - b.l || 1;
+        const touched = d > 0 ? b.l <= z.hi : b.h >= z.lo;
+        if (!touched) continue;
+        const broke = d > 0 ? b.c < z.lo : b.c > z.hi;
+        const okShape = d > 0 ? (b.c - b.l) >= 0.5 * rng : (b.h - b.c) >= 0.5 * rng;
+        if (broke) {
+          await push(env, `${z.sd} 자리 #${z.id} 깨짐 — 미체결 주문 취소`, `${zLine(z)}\n1H 종가 ${fmt(b.c)}가 자리 밖에서 마감했어요.\n체결된 포지션이 있으면 '자리 밖 1H 마감 = 판단 손절' 규칙대로 정리를 검토하세요.`, 5);
+          z.st = 'done'; dirty = true;
+        } else if (okShape && (z.st === 'new' || z.st === '근처')) {
+          if (cfg.ctr === 'block' && !mk.allow.includes(z.sd) && !mk.rest) continue;
+          const wick = d > 0 ? b.l * 0.999 : b.h * 1.001;
+          const sh = sheet(z, mk, cfg, Z, 'market', b.c, wick);
+          await push(env, `${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n\n${sh.text}\n\n체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저`, 5);
+          z.st = '진입 검토'; dirty = true;
+        }
+      }
+    }
+    st.lastBar = closedBar; await putJ(env, 'st', st);
+  }
+  if (dirty) await putJ(env, 'zones', Z.filter(z => z.st !== 'done'));
+}
+
+const fmt = (v, p = 1) => isFinite(v) ? Number(v).toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p }) : '–';
+export { parseZones, levelsIn, coreState, boxStop, sheet };
