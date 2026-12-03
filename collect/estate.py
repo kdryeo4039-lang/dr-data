@@ -117,26 +117,41 @@ def agg_month(code, ym):
 
 
 def regions():
+    from concurrent.futures import ThreadPoolExecutor
     cache = (load("state/re_cache.json", {}) or {}).get("c", {})
     ms = months(13)
     fresh = set(ms[:2])  # 이번 달·지난 달은 신고가 계속 들어와서 매번 새로
+    t0 = time.time()
+    todo = [(code, ym) for _, _, code in REGIONS for ym in ms if f"{code}-{ym}" not in cache or ym in fresh]
+    print("받을 지역·월", len(todo))
+    deals_by = {}
+
+    def job(cy):
+        code, ym = cy
+        if time.time() - t0 > 22 * 60:  # 시간 예산 — 남은 건 다음 실행에서
+            return cy, None, None
+        try:
+            a, deals = agg_month(code, ym)
+            return cy, a, deals
+        except Exception as e:  # noqa: BLE001
+            print("fail", code, ym, str(e)[:120])
+            return cy, None, None
+    with ThreadPoolExecutor(6) as ex:
+        for (code, ym), a, deals in ex.map(job, todo):
+            if a is not None:
+                cache[f"{code}-{ym}"] = a
+                if ym in ms[:3]:
+                    deals_by.setdefault(code, []).extend(deals)
+    print("받은 시간", round(time.time() - t0), "초")
     out = []
     os.makedirs(os.path.join(DATA, "re"), exist_ok=True)
     for grp, name, code in REGIONS:
         series, recent = [], []
         for ym in reversed(ms):
             key = f"{code}-{ym}"
-            try:
-                if key in cache and ym not in fresh:
-                    a = cache[key]
-                else:
-                    a, deals = agg_month(code, ym)
-                    cache[key] = a
-                    if ym in ms[:3]:
-                        recent += deals
-                series.append({"ym": ym, **a})
-            except Exception as e:  # noqa: BLE001
-                print("fail", code, ym, str(e)[:120])
+            if key in cache:
+                series.append({"ym": ym, **cache[key]})
+        recent = deals_by.get(code, [])
         if recent:
             recent.sort(key=lambda d: d["d"], reverse=True)
             with open(os.path.join(DATA, "re", code + ".json"), "w", encoding="utf-8") as f:
