@@ -14,9 +14,41 @@ def load(files):
         d = json.load(open(f))
         for s in d['steps']: S[d['c']][s['T']] = s
     H = {c: {b[0]: b for b in json.load(open(f'bt_data/{c}.json'))['iv']['1h']} for c in S}
+    for c in H:   # 스윙(피벗) 고점·저점: 좌우 3봉보다 높은/낮은 꼬리
+        L = [H[c][t] for t in sorted(H[c])]; piv = []
+        for i in range(3, len(L) - 3):
+            hi, lo = L[i][2], L[i][3]
+            if hi >= max(x[2] for x in L[i-3:i+4]): piv.append((L[i][0], 1, hi))
+            if lo <= min(x[3] for x in L[i-3:i+4]): piv.append((L[i][0], -1, lo))
+        H[c]['_piv'] = piv
     return S, H
 
-def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5):
+def box_sl(H, c, T, d, bot, top, look=240):
+    # 자리를 품은 1H 매물대 박스: 자리 가격대를 지나간 봉들이 뭉친 가장 최근 구간(봉 사이 공백 3개 이하, 4봉 이상)을 꼬리까지 묶음
+    # 숏이면 박스 상단(꼬리 끝) 위, 롱이면 하단 아래 + 0.1%
+    ts = [t for t in range(T - look * 3600, T, 3600) if t in H[c]]
+    lo_z, hi_z = bot * 0.998, top * 1.002
+    hit = [t for t in ts if H[c][t][3] <= hi_z and H[c][t][2] >= lo_z]
+    if not hit: return None
+    run = [hit[-1]]
+    for t in reversed(hit[:-1]):
+        if run[-1] - t <= 4 * 3600: run.append(t)
+        else: break
+    if len(run) < 4: return None
+    span = [H[c][t] for t in range(min(run), max(run) + 3600, 3600) if t in H[c]]
+    bh, bl = max(x[2] for x in span), min(x[3] for x in span)
+    if d < 0: return bh * 1.001 if bh > top else None
+    return bl * 0.999 if bl < bot else None
+
+def struct_sl(H, c, T, d, bot, top, look=120):
+    # 숏: 자리 위에 있는 가장 가까운 스윙 고점 꼬리 + 0.1% / 롱: 자리 아래 가장 가까운 스윙 저점 - 0.1%
+    # 피벗은 오른쪽 3봉이 확정돼야 보이므로 T-3h 이전 것만
+    cand = [p for t, k, p in H[c]['_piv'] if T - look * 3600 <= t <= T - 4 * 3600 and k == -d and ((p > top) if d < 0 else (p < bot))]
+    if not cand: return None
+    x = min(cand) if d < 0 else max(cand)
+    return x * (1.001 if d < 0 else 0.999)
+
+def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False):
     Ts = sorted({T for c in S for T in S[c]})
     st = {c: {'ord': None, 'pos': None} for c in S}
     trades, closed = [], []
@@ -39,6 +71,10 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5):
             t.update(xT=T, R=R, Racc=R * t['mult'], out=' + '.join(w for _, _, w in p['parts']))
             closed.append(t); st[c]['pos'] = None
     def mkSL(w, E):
+        if k in ('swing', 'box') and w['top']:
+            x = (box_sl if k == 'box' else struct_sl)(H, w['c'], w['T'], w['dir'], w['bot'], w['top'])
+            if x: return x
+            return w['top'] + max(E * 0.0015, w['atr']) if w['dir'] < 0 else w['bot'] - max(E * 0.0015, w['atr'])
         if k is None or not w['top']: return w['SL']
         buf = max(E * 0.0015, k * w['atr'])
         return w['top'] + buf if w['dir'] < 0 else w['bot'] - buf
@@ -52,7 +88,7 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5):
         mult = min(w['m4'], 0.5 if streak_half() else 1) if rules else 1
         t = dict(c=c, sd=w['sd'], g=w['g'], eT=T, E=fill, SL=SL, tg=w['tg'], tg2=w['tg2'], mult=mult, net=net)
         trades.append(t)
-        st[c]['pos'] = dict(t=t, dir=d, E=fill, SL=SL, tg=w['tg'], tg2=w['tg2'], fe=fe, ru=ru, left=1.0, parts=[], tp1=False, eT=Tstart)
+        st[c]['pos'] = dict(t=t, dir=d, E=fill, SL=SL, tg=w['tg'], tg2=w['tg2'], fe=fe, ru=ru, left=1.0, parts=[], tp1=False, eT=Tstart, bot=w['bot'], top=w['top'])
         return st[c]['pos']
     for T in Ts:
         for c in S:
@@ -66,7 +102,7 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5):
                     v = s.get(sd)
                     if not v or v[2] <= 0 or v[0] not in ('wait', 'go'): continue
                     v = list(v) + [0] * (12 - len(v))
-                    want = dict(sd=sd, dir=1 if sd == '롱' else -1, g=v[1], E=v[2], SL=v[3], tg=v[4], tg2=v[5], m4=v[7], bot=v[8], top=v[9], atr=v[10])
+                    want = dict(sd=sd, dir=1 if sd == '롱' else -1, g=v[1], E=v[2], SL=v[3], tg=v[4], tg2=v[5], m4=v[7], bot=v[8], top=v[9], atr=v[10], c=c, T=T)
                 if want and rules:
                     n, dR = today_stats(T)
                     if n >= 3 or dR <= -2: want = None
@@ -81,6 +117,7 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5):
                     if fill is not None:
                         p = open_pos(c, w, T, fill, fe, T)
                         if p and ((h_ >= p['SL']) if d < 0 else (l_ <= p['SL'])): close(c, p, T, p['SL'], FT, '손절', 1.0)
+                        elif p and cstop and p['top'] and ((c_ > p['top']) if d < 0 else (c_ < p['bot'])): close(c, p, T, c_, FT, '마감 손절', 1.0)
                         X['ord'] = None; continue
                 else:
                     bot, top = (w['bot'], w['top']) if w['top'] else (E, E)
@@ -94,6 +131,8 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5):
                 d = p['dir']
                 if (h_ >= p['SL']) if d < 0 else (l_ <= p['SL']):
                     close(c, p, T, p['SL'], FT, '본절' if p['tp1'] else '손절', p['left']); continue
+                if cstop and not p['tp1'] and p['top'] and ((c_ > p['top']) if d < 0 else (c_ < p['bot'])):
+                    close(c, p, T, c_, FT, '마감 손절', p['left']); continue
                 if not p['tp1'] and ((l_ <= p['tg']) if d < 0 else (h_ >= p['tg'])):
                     if p['tg2'] and (p['tg2'] - p['tg']) * d > 0:
                         close(c, p, T, p['tg'], FM, '1차', 0.5); p['tp1'] = True; p['SL'] = p['E']
@@ -121,8 +160,11 @@ def equity(tr, seed=3685.0, risk=0.01, step=None):
         curve.append((t['xT'], round(bal, 2)))
     return curve
 
-CONFIGS = [('현재 규칙 (지정가 · 손절 ½ATR)', 'limit', None), ('지정가 · 손절 1ATR', 'limit', 1.0), ('지정가 · 손절 1.5ATR', 'limit', 1.5),
-           ('마감 확인 · 손절 ½ATR', 'confirm', 0.5), ('마감 확인 · 손절 1ATR', 'confirm', 1.0), ('마감 확인 · 손절 1.5ATR', 'confirm', 1.5)]
+CONFIGS = []
+for en, enl in (('limit', '지정가 미리'), ('confirm', '1H 마감 확인')):
+    for k, cs, kl in ((None, False, '자리끝+½ATR (지금 사이트)'), (1.0, False, '자리끝+1ATR'), ('swing', False, '직전 스윙 꼬리'),
+                      ('box', False, '1H 박스 바깥'), ('box', True, '1H 박스 바깥 + 자리 밖 1H 마감 시 정리')):
+        CONFIGS.append((f'{enl} · {kl}', en, k, cs))
 
 if __name__ == '__main__':
     name, files = sys.argv[1], sys.argv[2:]
@@ -131,8 +173,8 @@ if __name__ == '__main__':
     if F:
         for c in S: S[c] = {T: v for T, v in S[c].items() if T >= F}
     res = {'name': name, 'span': {c: [min(S[c]), max(S[c])] for c in S}, 'cfg': []}
-    for lab, entry, k in CONFIGS:
-        tr = run(S, H, entry, k, rules=True); raw = run(S, H, entry, k, rules=False)
+    for lab, entry, k, cs in CONFIGS:
+        tr = run(S, H, entry, k, rules=True, cstop=cs); raw = run(S, H, entry, k, rules=False, cstop=cs)
         mon = collections.defaultdict(float)
         for t in tr: mon[day(t['xT'])[:7]] += t['Racc']
         r = {'label': lab, 'entry': entry, 'k': k, 'rules': stats(tr), 'raw': stats(raw, 'R'),
