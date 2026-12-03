@@ -158,7 +158,7 @@ def us():
     data = yf.download(tickers, period="14mo", interval="1d", auto_adjust=True, progress=False, threads=True)["Close"]
     res.update(breadth(data))
     res["index"] = {}
-    for sym, nm in (("^GSPC", "S&P 500"), ("^IXIC", "나스닥")):
+    for sym, nm in (("^GSPC", "S&P 500"), ("^NDX", "나스닥100")):
         try:
             s = yf.download(sym, period="14mo", interval="1d", auto_adjust=True, progress=False)["Close"]
             if isinstance(s, pd.DataFrame):
