@@ -14,7 +14,7 @@ MANAGERS = [
     ("퍼싱 스퀘어 (빌 애크먼)", "0001336528"),
     ("듀케인 (드러켄밀러)", "0001536411"),
 ]
-H = {"User-Agent": "DR-Desk personal research kdryeo4039-lang@users.noreply.github.com", "Accept-Encoding": "gzip, deflate"}
+H = {"User-Agent": "DRDesk Personal Research drdesk.collector@gmail.com", "Accept": "application/json,text/xml,*/*"}
 
 
 def find_cik(name):
