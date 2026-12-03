@@ -1,6 +1,11 @@
 {
-  "contracts": ["BTC_USDT", "ETH_USDT", "NAS100_USDT"],
-  "seed": 1000,
+  "contracts": [
+    "BTC_USDT",
+    "ETH_USDT",
+    "NAS100_USDT"
+  ],
+  "seed": 3685,
   "risk": 1,
-  "near_pct": 1.5
+  "near_pct": 1.5,
+  "exit": "tp2"
 }

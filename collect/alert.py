@@ -39,7 +39,7 @@ def main():
     st = load_state(); first = not st; now = dt.datetime.now(KST)
     init = {"auto": {"box": True, "fib": True, "ob": True},
             "calc": {"seed": CFG.get('seed', 1000), "risk": CFG.get('risk', 1), "fm": 0.02, "ft": 0.05, "mmr": 0.5,
-                     "rmul": "auto", "et": "limit", "split": "1", "xm": "be"},
+                     "rmul": "auto", "et": "limit", "split": "1", "xm": CFG.get("exit", "tp2")},
             "interval": "1h", "market": "coin"}
     js = ''.join(f"localStorage.setItem('epdesk.{k}',{json.dumps(json.dumps(v))});" for k, v in init.items())
     res = []
@@ -79,14 +79,14 @@ def main():
             order = o.get('order', '')
             if active and (not was or not same):
                 t = '주문 바꾸기' if was and not same else '새 자리 · 주문 걸기'
-                msgs.append((4, f"{head} — {t}", f"{o['t']}\n날봉: {r['day']}\n4H: {o['h4']}\n\n{order}"))
+                msgs.append((4, f"{head} — {t}", f"{order}\n\n판정: {o['t']}\n날봉: {r['day']}\n4H: {o['h4']}"))
             elif was and not active:
                 msgs.append((5, f"{U} {sd} 주문 취소", f"{o['t']}\n날봉: {r['day']}\n(이전 자리 {pk.get('z','').split('|')[-1]})"))
             elif active and same:
                 if o.get('st') != pk.get('st') and o.get('st') == 'now':
                     msgs.append((5, f"{head} — 자리 도착", f"{o.get('stt','')}\n이번 1H 마감까지 기다리기. 1H가 자리 밖에서 마감하면 취소."))
                 elif o.get('st') != pk.get('st') and o.get('st') == 'ok':
-                    msgs.append((5, f"{head} — 진입 검토", f"{o['t']}\n체크리스트 마지막 3개(근거 한 문장 · 뇌동 아님 · 손절 주문 먼저)는 직접 확인.\n\n{order}"))
+                    msgs.append((5, f"{head} — 진입 검토", f"{order}\n\n{o['t']}\n체크리스트 마지막 3개(근거 한 문장 · 뇌동 아님 · 손절 주문 먼저)는 직접 확인."))
                 elif o.get('st') != pk.get('st') and o.get('st') == 'bad':
                     msgs.append((5, f"{head} — 자리 깨짐", f"{o.get('stt','')}\n미체결 주문은 취소하세요."))
                 elif nr and not pk.get('near'):
