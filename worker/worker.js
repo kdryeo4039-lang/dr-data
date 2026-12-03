@@ -194,7 +194,7 @@ async function market(c) {
   const [h1, d1, info, last] = await Promise.all([gate(`candlesticks?contract=${c}&interval=1h&limit=400`), gate(`candlesticks?contract=${c}&interval=1d&limit=200`), gate(`contracts/${c}`), lastPrice(c)]);
   const H = bars(h1), D = bars(d1), core = coreState(D);
   const allow = core.st === 'T' ? [core.d > 0 ? '롱' : '숏'] : core.st === 'R' ? boxSide(core.box, last) : [];
-  return { c, H, D, last, core, allow, rest: core.st !== 'T' && !(core.st === 'R' && allow.length), qm: +info.quanto_multiplier || 0.0001, levMax: +info.leverage_max || 100, prec: decimals(info.order_price_round) };
+  return { c, H, D, last, core, allow, rest: core.st !== 'T' && !(core.st === 'R' && allow.length), qm: +info.quanto_multiplier || 0.0001, levMax: +info.leverage_max || 100, mmr: +info.maintenance_rate || 0.005, prec: decimals(info.order_price_round) };
 }
 const decimals = s => { s = String(s || '0.1'); return s.includes('.') ? s.split('.')[1].replace(/0+$/, '').length || 0 : 0; };
 function boxSide(b, L) { const p = (L - b.bot) / (b.top - b.bot); return p >= .7 ? ['숏'] : p <= .3 ? ['롱'] : []; }
@@ -239,21 +239,25 @@ function sheet(z, mk, cfg, Z, mode, entryPx, wickSL) {
   const d = z.sd === '롱' ? 1 : -1, P = mk.prec, f = v => fmt(v, P);
   const E = entryPx || (d > 0 ? z.hi : z.lo);                      // 지정가는 자리 앞쪽 끝
   let SL = boxStop(mk.H, z); if (wickSL) SL = d > 0 ? Math.min(SL, wickSL) : Math.max(SL, wickSL);
-  const ctr = !mk.allow.includes(z.sd) && !mk.rest;
+  const ctr = !mk.allow.includes(z.sd);                          // 날봉 반대 방향이거나 날봉 쉼(판정 중)이면 줄인 R (Gemini 지적 반영)
   const mult = ctr ? (cfg.ctr === 'full' ? 1 : 0.5) : 1, R1 = cfg.seed * cfg.risk / 100 * mult;
   const fe = mode === 'limit' ? FM : FT, lossU = (E - SL) * d + fe * E + FT * SL;
-  if (!(lossU > 0)) return { text: '(손절 계산 실패 — 자리 범위를 확인하세요)' };
+  if (!((E - SL) * d > 0) || !(lossU > 0)) return { text: '(손절 계산 실패 — 손절가가 진입가의 잘못된 쪽에 있어요. 자리 범위를 확인하세요)' };
   const risk = Math.abs(E - SL);
   // 익절: 반대편 강사 자리 중 1.5R 이상 떨어진 가장 가까운 곳, 없으면 2R / 4R
   const opp = Z.filter(o => o.sd !== z.sd).map(o => d > 0 ? o.lo : o.hi).filter(p => (p - E) * d >= 1.5 * risk).sort((a, b) => (a - b) * d);
   const tp1 = opp[0] || E + d * 2 * risk, tp2 = opp[1] || (opp[0] ? E + d * Math.max(4 * risk, Math.abs(opp[0] - E) * 1.6) : E + d * 4 * risk);
-  const Q = R1 / lossU, cts = Math.floor(Q / mk.qm), notional = Q * E, stopPct = risk / E * 100, mmr = 0.005;
+  const Q = R1 / lossU, cts = Math.floor(Q / mk.qm), notional = cts * mk.qm * E, stopPct = risk / E * 100, mmr = mk.mmr || 0.005;   // 실제 주문 수량 기준
+  if (cts < 1) return { text: `(1R ${R1.toFixed(2)} USDT로는 1계약도 안 돼요 — 손절이 너무 넓거나 1R이 너무 작아요)` };
   const minLev = notional / cfg.seed, lev = Math.min(mk.levMax, Math.max(Math.ceil(minLev), Math.min(10, Math.floor(1 / (2 * risk / E + mmr))), 1));
-  const margin = notional / lev, liq = d > 0 ? E * (1 - 1 / lev + mmr) : E * (1 + 1 / lev - mmr);
+  const margin = notional / lev;
+  // 격리 청산가: 남은 증거금 = 유지증거금 + 청산 수수료가 되는 가격
+  const liq = d > 0 ? E * (1 - 1 / lev) / (1 - mmr - FT) : E * (1 + 1 / lev) / (1 + mmr + FT);
+  const warn = minLev > mk.levMax || margin + notional * FT * 2 > cfg.seed * 0.9 ? '⚠️ 시드에 비해 포지션이 커요 — 증거금이 모자랄 수 있어요' : '';
   const g = p => ((p - E) * d - fe * E - FM * p) / lossU, r1 = g(tp1), r2 = g(tp2), half = cts >= 2 ? Math.floor(cts / 2) : cts;
   const buy = d > 0 ? '매수' : '매도', sell = d > 0 ? '매도' : '매수';
   const lines = [
-    `${z.sd} ${mode === 'limit' ? '지정가' : '시장가(1H 마감 확인)'} · ${ctr ? '날봉 반대 단타 → ' + (mult < 1 ? '½R' : '1R') : '날봉 방향 → 1R'}`,
+    `${z.sd} ${mode === 'limit' ? '지정가' : '시장가(1H 마감 확인)'} · ${ctr ? (mk.rest ? '날봉 쉼(판정 중) → ' : '날봉 반대 단타 → ') + (mult < 1 ? '½R' : '1R') : '날봉 방향 → 1R'}`,
     `진입 ${f(E)} · 손절 ${f(SL)} (${stopPct.toFixed(2)}%, 1H 박스 바깥)`,
     `1차 익절 ${f(tp1)} (${r1.toFixed(1)}R) · 완익 ${f(tp2)} (${r2.toFixed(1)}R)${opp[0] ? ' — 반대편 강사 자리' : ''}`,
     `1R ${R1.toFixed(2)} USDT · ${cts}계약 · ${lev}x 격리 · 증거금 ${margin.toFixed(2)} (시드의 ${(margin / cfg.seed * 100).toFixed(1)}%)`,
@@ -263,6 +267,7 @@ function sheet(z, mk, cfg, Z, mode, entryPx, wickSL) {
     `④ 1차 체결되면 손절을 ${f(E)}(본절)로`,
     `예상 청산 ${f(liq)}${cts < 1 ? '\n⚠ 1계약도 안 돼요 — 1R을 키우거나 이 자리는 패스' : ''}`,
   ];
+  if (warn) lines.splice(4, 0, warn);
   return { text: lines.join('\n'), E, SL };
 }
 
@@ -305,7 +310,7 @@ async function tick(env) {
           await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 깨짐 — 미체결 주문 취소`, `${zLine(z)}\n1H 종가 ${fmt(b.c)}가 자리 밖에서 마감했어요.\n체결된 포지션이 있으면 '자리 밖 1H 마감 = 판단 손절' 규칙대로 정리를 검토하세요.`, 5);
           z.st = 'done'; dirty = true;
         } else if (okShape && (z.st === 'new' || z.st === '근처')) {
-          if (cfg.ctr === 'block' && !mk.allow.includes(z.sd) && !mk.rest) continue;
+          if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) continue;
           const wick = d > 0 ? b.l * 0.999 : b.h * 1.001;
           const sh = sheet(z, mk, cfg, Z, 'market', b.c, wick);
           await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n\n${sh.text}\n\n체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저`, 5);

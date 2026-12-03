@@ -121,6 +121,10 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False, ctr=No
                     if fill is not None:
                         p = open_pos(c, w, T, fill, fe, T)
                         if p and ((h_ >= p['SL']) if d < 0 else (l_ <= p['SL'])): close(c, p, T, p['SL'], FT, '손절', 1.0)
+                        elif p and ((c_ <= p['tg']) if d < 0 else (c_ >= p['tg'])):
+                            # 체결 뒤 종가가 1차 익절을 넘었으면 체결 뒤에 익절가를 지난 것 (Gemini 지적 반영). 나머지는 다음 봉부터
+                            if p['tg2'] and (p['tg2'] - p['tg']) * d > 0: close(c, p, T, p['tg'], FM, '1차', 0.5); p['tp1'] = True; p['SL'] = p['E']
+                            else: close(c, p, T, p['tg'], FM, '1차 전량', 1.0)
                         elif p and cstop and p['top'] and ((c_ > p['top']) if d < 0 else (c_ < p['bot'])): close(c, p, T, c_, FT, '마감 손절', 1.0)
                         X['ord'] = None; continue
                 else:

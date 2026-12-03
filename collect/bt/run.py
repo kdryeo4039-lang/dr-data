@@ -10,7 +10,7 @@ H1 = data['iv']['1h']
 if a == 0:   # 자동: 워밍업(1h 2,000봉 · 15m 3,000봉) 뒤부터
     a = (data['iv']['15m'][0][0] + 32 * 86400) if tf15 else (H1[0][0] + 85 * 86400)
     a = max(a, H1[0][0] + int(os.environ.get('WARM_DAYS', '85')) * 86400)
-if b == 0: b = H1[-1][0]          # 마지막 봉(진행 중)은 체결 확인용으로 남김
+if b == 0 or b > H1[-1][0]: b = H1[-1][0]          # 마지막 봉(진행 중)은 체결 확인용으로 남김 · 데이터 끝 넘지 않게
 a = (a // 3600) * 3600
 steps = list(range(a, b, 3600))
 AUTO = {"box": True, "fib": True, "ob": True, "tf": {"15m": tf15, "1h": True, "4h": True}}

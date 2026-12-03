@@ -11,9 +11,8 @@
     else{const H=__BT.iv['1h'],a=ub(H,t0),b=ub(H,T);const seg=H.slice(a,b);
       if(seg.length)f=[t0,seg[0][1],Math.max(...seg.map(x=>x[2])),Math.min(...seg.map(x=>x[3])),seg[seg.length-1][4],seg.reduce((s,x)=>s+x[5],0)]}
     if(f)arr.push(f);
-    if(to){const k=ub(arr,to+1);arr=arr.slice(0,k);if(to<B[0][0])arr=[]}
-    if(to&&!arr.length)return[];
-    if(to){const k=ub(B,to+1);arr=B.slice(Math.max(0,k-limit),Math.min(k,n))}
+    if(to&&to<t0){if(to<B[0][0])return[];const k=ub(B,to+1);arr=B.slice(Math.max(0,k-limit),Math.min(k,n))}   // 과거 페이지: 마감 봉 전체에서 자름 (Gemini 지적 반영)
+    else if(to){const k=ub(arr,to+1);arr=arr.slice(0,k)}
     return arr.slice(-limit).map(x=>({t:x[0],o:String(x[1]),h:String(x[2]),l:String(x[3]),c:String(x[4]),v:x[5],sum:'0'}));
   }
   const J=o=>Promise.resolve(new Response(JSON.stringify(o),{status:200,headers:{'Content-Type':'application/json'}}));

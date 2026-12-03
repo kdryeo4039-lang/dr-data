@@ -1256,7 +1256,8 @@ function targetLevels(sd,X,H1){
 function planFor(sd,H1,X=AR){
   const Z=(X.zones||[]).filter(z=>z.side===sd&&z.g!=='참고');if(!Z.length||!H1||H1.length<3)return null;
   const z=Z[0],long=sd==='롱',E=z.mid;
-  let atr=0;{const r=H1.slice(-15);for(let i=1;i<r.length;i++)atr+=Math.max(r[i].high-r[i].low,Math.abs(r[i].high-r[i-1].close),Math.abs(r[i].low-r[i-1].close));atr/=Math.max(1,r.length-1)}
+  let atr=0;{const r=H1.slice(-16,-1);   // 진행 중인 마지막 봉은 빼고 (변동폭이 덜 찬 봉이 ATR을 줄이지 않게)
+for(let i=1;i<r.length;i++)atr+=Math.max(r[i].high-r[i].low,Math.abs(r[i].high-r[i-1].close),Math.abs(r[i].low-r[i-1].close));atr/=Math.max(1,r.length-1)}
   const buf=Math.max(z.mid*.0015,atr*.5),SL=long?z.bot-buf:z.top+buf,risk=Math.abs(E-SL);
   const T=targetLevels(sd,X,H1).filter(x=>long?x.p>=E+risk:x.p<=E-risk).sort((a,b)=>long?a.p-b.p:b.p-a.p);
   const t1=T[0],t2=t1&&T.find(x=>Math.abs(x.p-t1.p)/t1.p>.002&&(long?x.p>t1.p:x.p<t1.p)),tg=t1&&t1.p,tg2=t2&&t2.p,tgN=t1&&t1.n,tg2N=t2&&t2.n;
