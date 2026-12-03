@@ -48,7 +48,7 @@ def struct_sl(H, c, T, d, bot, top, look=120):
     x = min(cand) if d < 0 else max(cand)
     return x * (1.001 if d < 0 else 0.999)
 
-def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False):
+def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False, ctr=None):
     Ts = sorted({T for c in S for T in S[c]})
     st = {c: {'ord': None, 'pos': None} for c in S}
     trades, closed = [], []
@@ -86,7 +86,7 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False):
         net = (abs(w['tg'] - fill) - fe * fill - FM * w['tg']) / ru
         if net < rr_min: return None
         mult = min(w['m4'], 0.5 if streak_half() else 1) if rules else 1
-        t = dict(c=c, sd=w['sd'], g=w['g'], eT=T, E=fill, SL=SL, tg=w['tg'], tg2=w['tg2'], mult=mult, net=net)
+        t = dict(c=c, sd=w['sd'], g=w['g'], eT=T, E=fill, SL=SL, tg=w['tg'], tg2=w['tg2'], mult=mult, net=net, ctr=w.get('ctr', False))
         trades.append(t)
         st[c]['pos'] = dict(t=t, dir=d, E=fill, SL=SL, tg=w['tg'], tg2=w['tg2'], fe=fe, ru=ru, left=1.0, parts=[], tp1=False, eT=Tstart, bot=w['bot'], top=w['top'])
         return st[c]['pos']
@@ -98,11 +98,13 @@ def run(S, H, entry='limit', k=None, rules=True, rr_min=1.5, cstop=False):
             X = st[c]
             if X['pos'] is None:
                 want = None
-                for sd in s.get('a', []):
+                for sd in ('롱', '숏'):
                     v = s.get(sd)
                     if not v or v[2] <= 0 or v[0] not in ('wait', 'go'): continue
-                    v = list(v) + [0] * (12 - len(v))
-                    want = dict(sd=sd, dir=1 if sd == '롱' else -1, g=v[1], E=v[2], SL=v[3], tg=v[4], tg2=v[5], m4=v[7], bot=v[8], top=v[9], atr=v[10], c=c, T=T)
+                    v = list(v) + [0] * (13 - len(v))
+                    isctr = sd not in s.get('a', [])
+                    if isctr and not (ctr and v[12]): continue      # 날봉 반대 단타는 ctr(½R·1R)일 때만
+                    want = dict(sd=sd, dir=1 if sd == '롱' else -1, g=v[1], E=v[2], SL=v[3], tg=v[4], tg2=v[5], m4=(ctr if isctr else v[7]), bot=v[8], top=v[9], atr=v[10], c=c, T=T, ctr=isctr)
                 if want and rules:
                     n, dR = today_stats(T)
                     if n >= 3 or dR <= -2: want = None
@@ -162,9 +164,9 @@ def equity(tr, seed=3685.0, risk=0.01, step=None):
 
 CONFIGS = []
 for en, enl in (('limit', '지정가 미리'), ('confirm', '1H 마감 확인')):
-    for k, cs, kl in ((None, False, '자리끝+½ATR (지금 사이트)'), (1.0, False, '자리끝+1ATR'), ('swing', False, '직전 스윙 꼬리'),
-                      ('box', False, '1H 박스 바깥'), ('box', True, '1H 박스 바깥 + 자리 밖 1H 마감 시 정리')):
-        CONFIGS.append((f'{enl} · {kl}', en, k, cs))
+    for k, cs, kl in ((None, False, '자리끝+½ATR'), ('swing', False, '직전 스윙 꼬리'), ('box', False, '1H 박스 바깥'), ('box', True, '1H 박스 바깥 + 자리 밖 마감 정리')):
+        for ct, cl in ((None, '날봉 방향만'), (0.5, '반대 단타 ½R')):
+            CONFIGS.append((f'{enl} · {kl} · {cl}', en, k, cs, ct))
 
 if __name__ == '__main__':
     name, files = sys.argv[1], sys.argv[2:]
@@ -173,13 +175,14 @@ if __name__ == '__main__':
     if F:
         for c in S: S[c] = {T: v for T, v in S[c].items() if T >= F}
     res = {'name': name, 'span': {c: [min(S[c]), max(S[c])] for c in S}, 'cfg': []}
-    for lab, entry, k, cs in CONFIGS:
-        tr = run(S, H, entry, k, rules=True, cstop=cs); raw = run(S, H, entry, k, rules=False, cstop=cs)
+    for lab, entry, k, cs, ct in CONFIGS:
+        tr = run(S, H, entry, k, rules=True, cstop=cs, ctr=ct); raw = run(S, H, entry, k, rules=False, cstop=cs, ctr=ct)
         mon = collections.defaultdict(float)
         for t in tr: mon[day(t['xT'])[:7]] += t['Racc']
         r = {'label': lab, 'entry': entry, 'k': k, 'rules': stats(tr), 'raw': stats(raw, 'R'),
              'by': {c: stats([t for t in raw if t['c'] == c], 'R') for c in S},
              'side': {sd: stats([t for t in raw if t['sd'] == sd], 'R') for sd in ('롱', '숏')},
+             'ctr': stats([t for t in raw if t.get('ctr')], 'R'),
              'grade': {g: stats([t for t in raw if t['g'] == g], 'R') for g in ('A', 'B')},
              'month': {m: round(v, 2) for m, v in sorted(mon.items())},
              'eq_fixed': equity(tr), 'eq_step': equity(tr, step=(0.2, 0.1)), 'trades': tr, 'trades_raw': raw}
