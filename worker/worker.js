@@ -85,6 +85,12 @@ async function onMessage(env, m) {
     if (!(lo > 0)) return say(env, '형식: /추가 숏 64500 65500');
     return register(env, cfg, [{ sd, lo: Math.min(lo, hi), hi: Math.max(lo, hi), txt: '직접 추가' }], '직접 추가');
   }
+  if (/^\/(내자리|mine)$/.test(cmd[0])) {   // /내자리 숏 64500 65500 피보 클러스터 + 4H OB
+    const sd = cmd[1] === '롱' || cmd[1] === 'long' ? '롱' : '숏', lo = +cmd[2], hi = +(cmd[3] || cmd[2]);
+    if (!(lo > 0)) return say(env, '형식: /내자리 숏 64500 65500 (뒤에 메모를 붙여도 돼요)');
+    const memo = cmd.slice(+cmd[3] > 0 ? 4 : 3).join(' ') || '내가 그린 자리';
+    return register(env, cfg, [{ sd, lo: Math.min(lo, hi), hi: Math.max(lo, hi), txt: memo, own: true }], '내 자리');
+  }
   if (text.startsWith('/')) return say(env, HELP);
   // 그 밖의 글 = 강사 글로 보고 자리 해석
   const px = await lastPrice(cfg.c);
@@ -98,29 +104,39 @@ async function register(env, cfg, found, src) {
   let id = Z.reduce((a, z) => Math.max(a, z.id), 0);
   const now = Date.now() / 1000, added = [];
   for (const f of found) {
-    const dup = Z.find(z => z.sd === f.sd && z.lo <= f.hi * 1.001 && z.hi >= f.lo * 0.999);
+    const dup = Z.find(z => z.sd === f.sd && !!z.own === !!f.own && z.lo <= f.hi * 1.001 && z.hi >= f.lo * 0.999);
     if (dup) { dup.exp = now + cfg.life * 3600; continue; }
-    const z = { id: ++id, sd: f.sd, lo: f.lo, hi: f.hi, txt: f.txt, t: now, exp: now + cfg.life * 3600, near: false, st: 'new' };
+    const z = { id: ++id, sd: f.sd, lo: f.lo, hi: f.hi, txt: f.txt, t: now, exp: now + cfg.life * 3600, near: false, st: 'new', own: !!f.own };
     Z.push(z); added.push(z);
   }
   await putJ(env, 'zones', Z);
   const mk = await market(cfg.c);
-  const lines = [`[강사 자리 등록] ${src} · ${added.length}개 새로 등록 (전체 ${Z.length}개)`, `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name} → ${mk.allow.join('·') || '쉼'}`, ''];
+  const lines = [`[${src === '내 자리' ? '내 자리' : '강사 자리'} 등록] ${src} · ${added.length}개 새로 등록 (전체 ${Z.length}개)`, `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name} → ${mk.allow.join('·') || '쉼'}`, ''];
   for (const z of added) lines.push(zLine(z), sheet(z, mk, cfg, Z, 'limit').text, '');
   lines.push('틀린 자리는 /삭제 번호, 빠진 자리는 /추가 숏 64500 65500');
   return say(env, lines.join('\n'));
 }
-const zLine = z => `#${z.id} ${z.sd} ${fmt(z.lo)}${z.hi !== z.lo ? '~' + fmt(z.hi) : ''}${z.st === 'new' ? '' : ' (' + z.st + ')'} — ${z.txt}`;
+const zTag = z => z.own ? '[내]' : '[강사]';
+const zLine = z => `${zTag(z)} #${z.id} ${z.sd} ${fmt(z.lo)}${z.hi !== z.lo ? '~' + fmt(z.hi) : ''}${z.st === 'new' ? '' : ' (' + z.st + ')'} — ${z.txt}`;
 
 const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·숏 가격 자리를 등록해요.
 /자리 — 등록된 자리 보기
 /삭제 3 5 — 번호로 지우기 (/삭제 전부)
-/추가 숏 64500 65500 — 직접 추가
+/추가 숏 64500 65500 — 빠진 강사 자리 직접 추가
+/내자리 롱 57500 58000 메모 — 내가 그린 자리 (강사 자리와 따로 표시)
 /시드 1000 · /리스크 1 — 1R 정하기
 /반대 ½ | 1 | 막기 — 날봉 반대 방향 자리 크기
 /설정 — 지금 설정 보기`;
 
 /* ---------- 강사 글 해석 (백테스트에 쓴 방식과 같음) ---------- */
+// 지난 매매 정리: 「인용」 → 결과 형식, 또는 체결·미체결·수익 이야기
+const PAST = /미진입|미체결|놓쳤|놓친|못 ?잡|평단이|ROE|USDT|진입해서|진입했|익절했|손절했|에서 반등|에서 저항,|맞고 하락|가져갈 점|반등 후 하락|끝났다면|였다면|했다면/;
+const NEG = /(진입|롱|숏)[^,.]{0,8}(안 ?함|하지 않|않는|않음)|금지|비추/;
+function isRecap(line) {
+  if (PAST.test(line)) return true;
+  const q = line.lastIndexOf('」'), a = line.lastIndexOf('→');
+  return q >= 0 && a > q && line.indexOf('「') < line.indexOf('→');           // 「어제 말한 자리」 → 그 뒤 결과
+}
 const PART = { '초반': [0, .33], '중반': [.33, .66], '후반': [.66, .99] };
 function parseZones(raw, px) {
   const t = raw.normalize('NFKC'); let sec = null; const out = [];
@@ -129,9 +145,11 @@ function parseZones(raw, px) {
     if (line.includes('위쪽 자리')) sec = '숏'; else if (line.includes('아래쪽 자리')) sec = '롱';
     else if (line.includes('큰 그림') || line.includes('정리하면')) sec = null;
     if (/속슬|SOXL|하이닉스|이더|ETH|나스닥|솔라나/i.test(line)) continue;          // BTC 이외 종목 줄은 건너뜀
+    if (isRecap(line)) continue;                                                   // 지난 매매 정리·결과 줄은 자리가 아님
     const hasL = line.includes('롱'), hasS = line.includes('숏'), res = line.includes('저항'), sup = line.includes('지지');
     const sd = hasL && !hasS ? '롱' : hasS && !hasL ? '숏' : sec || (res && !sup ? '숏' : sup && !res ? '롱' : null);
     if (!sd) continue;
+    if (hasL !== hasS && NEG.test(line)) continue;                                 // "79K 초반 롱 진입 안 함" 같은 금지 줄
     for (const [lo, hi] of levelsIn(line)) {
       const mid = (lo + hi) / 2;
       if (mid < px * 0.92 || mid > px * 1.08) continue;
@@ -266,7 +284,7 @@ async function tick(env) {
     if (!z.near && (dist <= cfg.near || inside)) {
       mk = mk || await market(cfg.c);
       if (cfg.ctr === 'block' && !mk.allow.includes(z.sd) && !mk.rest) { z.near = true; dirty = true; continue; }
-      await push(env, `${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sheet(z, mk, cfg, Z, 'limit').text}`, 4);
+      await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sheet(z, mk, cfg, Z, 'limit').text}`, 4);
       z.near = true; dirty = true;
     }
   }
@@ -284,13 +302,13 @@ async function tick(env) {
         const broke = d > 0 ? b.c < z.lo : b.c > z.hi;
         const okShape = d > 0 ? (b.c - b.l) >= 0.5 * rng : (b.h - b.c) >= 0.5 * rng;
         if (broke) {
-          await push(env, `${z.sd} 자리 #${z.id} 깨짐 — 미체결 주문 취소`, `${zLine(z)}\n1H 종가 ${fmt(b.c)}가 자리 밖에서 마감했어요.\n체결된 포지션이 있으면 '자리 밖 1H 마감 = 판단 손절' 규칙대로 정리를 검토하세요.`, 5);
+          await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 깨짐 — 미체결 주문 취소`, `${zLine(z)}\n1H 종가 ${fmt(b.c)}가 자리 밖에서 마감했어요.\n체결된 포지션이 있으면 '자리 밖 1H 마감 = 판단 손절' 규칙대로 정리를 검토하세요.`, 5);
           z.st = 'done'; dirty = true;
         } else if (okShape && (z.st === 'new' || z.st === '근처')) {
           if (cfg.ctr === 'block' && !mk.allow.includes(z.sd) && !mk.rest) continue;
           const wick = d > 0 ? b.l * 0.999 : b.h * 1.001;
           const sh = sheet(z, mk, cfg, Z, 'market', b.c, wick);
-          await push(env, `${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n\n${sh.text}\n\n체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저`, 5);
+          await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n\n${sh.text}\n\n체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저`, 5);
           z.st = '진입 검토'; dirty = true;
         }
       }
