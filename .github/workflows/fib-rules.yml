@@ -14,6 +14,7 @@ jobs:
         with: {python-version: '3.12'}
       - run: python collect/bt/fetch_long.py 1460 BTC_USDT ETH_USDT
       - run: python -W ignore collect/bt/fib_rules.py fib_rules_4y bt_data/BTC_USDT.json bt_data/ETH_USDT.json
+      - run: cd collect/bt && python -W ignore cluster_rules.py layers_4y ../../bt_data/BTC_USDT.json ../../bt_data/ETH_USDT.json && cp -r bt_res/* ../../bt_res/
       - name: 결과 브랜치로
         run: |
           mkdir -p /tmp/pub && cp -r bt_res /tmp/pub/
