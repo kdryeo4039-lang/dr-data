@@ -6,6 +6,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 c, a, b, tf15 = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4] == '1'
 HTML = sys.argv[5] if len(sys.argv) > 5 else os.path.join(HERE, '..', '..', 'docs', 'index.html')
 data = json.load(open(os.path.join('bt_data', f'{c}.json')))
+H1 = data['iv']['1h']
+if a == 0:   # 자동: 워밍업(1h 2,000봉 · 15m 3,000봉) 뒤부터
+    a = (data['iv']['15m'][0][0] + 32 * 86400) if tf15 else (H1[0][0] + 85 * 86400)
+    a = max(a, H1[0][0] + 85 * 86400)
+if b == 0: b = H1[-1][0]          # 마지막 봉(진행 중)은 체결 확인용으로 남김
 a = (a // 3600) * 3600
 steps = list(range(a, b, 3600))
 init = {"auto": {"box": True, "fib": True, "ob": True, "tf": {"15m": tf15, "1h": True, "4h": True}},
@@ -43,4 +48,5 @@ with sync_playwright() as pw:
 os.makedirs('bt_out', exist_ok=True)
 fn = f"bt_out/{c}_{'15' if tf15 else 'no15'}_{a}.json"
 json.dump({'c': c, 'tf15': tf15, 'steps': out, 'errs': errs[:30]}, open(fn, 'w'), ensure_ascii=False)
-print('저장', fn, len(out), '스텝', f'{time.time()-t0:.0f}s', '페이지 오류', len(errs), errs[:3])
+nz = sum(1 for x in out if any((x.get(sd) or [0,''])[1] for sd in ('롱','숏')))
+print('저장', fn, len(out), '스텝 · 자리 있는 스텝', nz, f'{time.time()-t0:.0f}s', '페이지 오류', len(errs), errs[:3])
