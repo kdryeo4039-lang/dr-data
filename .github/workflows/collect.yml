@@ -2,8 +2,8 @@ name: collect
 
 on:
   schedule:
-    - cron: "40 7 * * 1-5"    # 16:40 KST — 한국장 마감 뒤
-    - cron: "20 22 * * 1-5"   # 07:20 KST — 미국장 마감 뒤
+    - cron: "40 7 * * 1-5"    # 16:40 KST — 한국장 마감 뒤 (전부)
+    - cron: "20 22 * * 1-5"   # 07:20 KST — 미국장 마감 뒤 (레짐·13F)
   workflow_dispatch:
   push:
     paths: ["collect/**", ".github/workflows/collect.yml"]
@@ -18,7 +18,9 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
+    env:
+      DART_KEY: ${{ secrets.DART_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,6 +29,10 @@ jobs:
           cache: pip
           cache-dependency-path: collect/requirements.txt
       - run: pip install -r collect/requirements.txt
+      - name: 이전 데이터 가져오기 (data 브랜치)
+        run: |
+          git fetch --depth=1 origin data && git checkout origin/data -- data || echo "data 브랜치 없음 (처음)"
+          git reset -q
       - name: 시장 레짐
         working-directory: collect
         run: python regime.py kr us
@@ -35,11 +41,14 @@ jobs:
         working-directory: collect
         run: python f13.py
         continue-on-error: true
-      - name: 결과 올리기
+      - name: 한국 주식 · 공시
+        if: github.event.schedule != '20 22 * * 1-5'
+        working-directory: collect
+        run: python kr.py disc stocks
+        continue-on-error: true
+      - name: data 브랜치로 올리기 (기록 없이 덮어쓰기 — 저장소가 커지지 않게)
         run: |
-          git config user.name "dr-collector"
-          git config user.email "actions@users.noreply.github.com"
-          git add data
-          git diff --cached --quiet || git commit -m "data $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
-          git pull --rebase -q || true
-          git push
+          mkdir -p /tmp/pub && cp -r data /tmp/pub/ && cd /tmp/pub
+          git init -q -b data && git config user.name dr-collector && git config user.email actions@users.noreply.github.com
+          git add -A && git commit -qm "data $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
+          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data:data

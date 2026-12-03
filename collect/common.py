@@ -29,6 +29,7 @@ def save(name, obj):
     os.makedirs(DATA, exist_ok=True)
     obj = {"updated": dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M KST"), **obj}
     path = os.path.join(DATA, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
     print("saved", path, os.path.getsize(path), "bytes")
