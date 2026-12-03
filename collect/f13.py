@@ -41,10 +41,21 @@ def holdings(cik, acc):
         for block in re.findall(r"<(?:\w+:)?infoTable\b[^>]*>(.*?)</(?:\w+:)?infoTable>", t, re.S):
             name, cusip, pc = tag(block, "nameOfIssuer"), tag(block, "cusip"), tag(block, "putCall")
             val = float(tag(block, "value") or 0)
-            key = cusip + (":" + pc if pc else "")
-            a = agg.setdefault(key, {"name": name + (f" ({pc})" if pc else ""), "value": 0.0})
+            # 같은 종목의 주식·콜·풋은 하나로 합침 (EPT와 같은 방식)
+            a = agg.setdefault(cusip, {"name": name, "value": 0.0, "opt": set()})
             a["value"] += val
+            if pc:
+                a["opt"].add({"put": "풋", "call": "콜"}.get(pc.lower(), pc))
         break
+    # 일부 운용사는 아직 천 달러 단위로 냄 → 값이 지나치게 작으면 ×1000
+    vals = sorted(v["value"] for v in agg.values())
+    if vals and vals[len(vals) // 2] < 20000:
+        for v in agg.values():
+            v["value"] *= 1000
+    for v in agg.values():
+        if v["opt"]:
+            v["name"] += " (" + "·".join(sorted(v["opt"])) + " 포함)"
+        del v["opt"]
     return agg
 
 
@@ -70,7 +81,9 @@ def manager(m):
     inc = sorted([{"name": v["name"], "value": v["value"], "x": round(v["value"] / prev[k]["value"], 2)} for k, v in cur.items() if k in prev and prev[k]["value"] > 0 and v["value"] / prev[k]["value"] >= 1.5], key=lambda x: -x["value"])
     out = sorted([{"name": v["name"], "value": v["value"]} for k, v in prev.items() if k not in cur], key=lambda x: -x["value"])
     top = sorted([{"name": v["name"], "value": v["value"], "w": round(v["value"] / tot * 100, 1) if tot else 0} for v in cur.values()], key=lambda x: -x["value"])[:10]
-    return {"name": name, "cik": cik, "period": uniq[0][1], "filed": uniq[0][2], "prevPeriod": uniq[1][1] if len(uniq) > 1 else None,
+    import datetime as dt
+    stale = (dt.date.today() - dt.date.fromisoformat(uniq[0][1])).days > 200
+    return {"name": name, "cik": cik, "stale": stale, "period": uniq[0][1], "filed": uniq[0][2], "prevPeriod": uniq[1][1] if len(uniq) > 1 else None,
             "count": len(cur), "total": tot, "new": new[:12], "inc": inc[:12], "out": out[:12], "top": top,
             "url": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik}&type=13F-HR"}
 
