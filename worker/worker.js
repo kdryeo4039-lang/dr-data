@@ -6,7 +6,7 @@
  *  3) 매시 정각 직후: 1H 마감 확인(꼬리는 자리에 닿고 몸통은 자리 안에서 마감) → "진입 검토" + 주문서
  *                    1H가 자리 밖에서 마감 → "자리 깨짐, 미체결 주문 취소"
  *  4) 주문서 = 1R 정액 수량 · Gate 계약 수 · 추천 레버리지 · 증거금 · 손절(1H 박스 바깥) · 익절(반대편 강사 자리 또는 2R/4R)
- *  5) 시험 신호: 자리에서 CPR 근사(직전 반대색 봉을 몸통으로 덮고 거래량은 직전 봉의 0.7배 이하) 1H 마감 → ½R 주문서
+ *  5) 시험 신호: 자리에서 CPR 근사(직전 반대색 봉을 몸통으로 덮고 거래량은 직전 봉의 0.7배 이하) 1H 마감 → 1R 주문서 (/시험 반 으로 ½R)
  *  6) 진입 검토 알림에 공부방용 기록 초안(2강 형식: 피보·매물대·정액매매)을 같이 보냄 · /기록 번호 로 다시 받기
  *  주문은 넣지 않는다. 사람이 Gate에서 직접 넣는다.
  *
@@ -21,7 +21,7 @@
 
 const GATE = 'https://api.gateio.ws/api/v4/futures/usdt/';
 const FM = 0.0002, FT = 0.0005;
-const DEF = { seed: 1000, risk: 1, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 96, cprR: 0.7 };
+const DEF = { seed: 1000, risk: 1, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 96, cprR: 0.7, testR: 1 };
 
 export default {
   async fetch(req, env, ctx) {
@@ -110,8 +110,9 @@ async function onMessage(env, m) {
     cfg.ctr = { '½': 'half', '1': 'full', '막기': 'block' }[cmd[1]] || cmd[1]; await putJ(env, 'cfg', cfg);
     return say(env, `날봉 반대 방향 자리: ${{ half: '½R', full: '1R', block: '알림 안 함' }[cfg.ctr]}`);
   }
+  if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
   if (/^\/(유효|life)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.life = +cmd[1]; cfg.lifeSet = true; await putJ(env, 'cfg', cfg); return say(env, `새로 등록하는 자리는 ${cfg.life}시간 동안 감시해요.`); }
-  if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 1R ${cfg.risk}% (${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT) · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ½R · ${cfg.c}`);
+  if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 1R ${cfg.risk}% (${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT) · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ${cfg.testR < 1 ? '½R' : '1R'} · ${cfg.c}`);
   const Z = await getJ(env, 'zones', []);
   if (/^\/(자리|list)$/.test(cmd[0])) return say(env, Z.length ? Z.map(zLine).join('\n') : '등록된 자리가 없어요.');
   if (/^\/(삭제|del)$/.test(cmd[0])) {
@@ -236,11 +237,12 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 /반대 ½ | 1 | 막기 — 날봉 반대 방향 자리 크기
 /기록 3 — 3번 자리 공부방용 기록 초안 (2강 형식)
 /유효 96 — 새 자리 감시 시간(시간)
+/시험 반 · /시험 1 — CPR 근사 시험 신호 크기 (기본 1R)
 /일지 — 성적 요약 · 진행 중인 매매 버튼 다시 받기
 /결과 3 1.4 — 일지 3번 결과를 실제 R로 고치기
 /설정 — 지금 설정 보기
 
-시험 신호(½R): 자리에서 CPR 근사 봉이 1H 마감하면 따로 알려요. 근거가 아직 22건뿐이라 ½R이에요.`;
+시험 신호: 자리에서 CPR 근사 봉이 1H 마감하면 따로 알려요. 기본 1R, /시험 반 → ½R, /시험 1 → 1R.`;
 
 /* ---------- 강사 글 해석 (백테스트에 쓴 방식과 같음) ---------- */
 // 지난 매매 정리: 「인용」 → 결과 형식, 또는 체결·미체결·수익 이야기
@@ -477,7 +479,7 @@ function sheet(z, mk, cfg, Z, mode, entryPx, opt = {}) {
   const g = p => ((p - E) * d - fe * E - FM * p) / lossU, r1 = g(tp1), r2 = g(tp2), half = cts >= 2 ? Math.floor(cts / 2) : cts;
   const buy = d > 0 ? '매수' : '매도', sell = d > 0 ? '매도' : '매수', clG = (CL - E) * d / lossU;
   const lines = [
-    `${z.sd} ${mode === 'limit' ? '지정가' : '시장가(1H 마감 확인)'} · ${opt.cap ? '시험 신호 → ½R' : ctr ? (mk.rest ? '날봉 쉼(판정 중) → ' : '날봉 반대 → ') + (mult < 1 ? '½R' : '1R') : '날봉 방향 → 1R'}`,
+    `${z.sd} ${mode === 'limit' ? '지정가' : '시장가(1H 마감 확인)'} · ${opt.cap ? '시험 신호 → ' + (mult < 1 ? '½R' : '1R') : ctr ? (mk.rest ? '날봉 쉼(판정 중) → ' : '날봉 반대 → ') + (mult < 1 ? '½R' : '1R') : '날봉 방향 → 1R'}`,
     `진입 ${f(E)}${deep ? ' (손익비 맞추려고 자리 안쪽으로)' : ''}`,
     `판단 손절: 1H 종가가 ${f(CL)} ${d > 0 ? '아래' : '위'}에서 마감하면 정리 (${clG.toFixed(1)}R) — ${st.why}`,
     `하드 손절 ${f(SL)} (${stopPct.toFixed(2)}%, 꼬리 대비) — 거래소에 걸어 둘 주문`,
@@ -601,18 +603,18 @@ async function tick(env) {
     const bi = mk.H.findIndex(x => x.t === closedBar), b = bi >= 0 ? mk.H[bi] : null, pb = bi > 0 ? mk.H[bi - 1] : null;
     if (b) {
       if (followLines(Z, mk)) dirty = true;
-      // 시험 신호: 이 봉이나 직전 봉이 자리에 닿고, 종가는 자리 반대편으로 안 빠졌고, CPR 근사 모양 → ½R
+      // 시험 신호: 이 봉이나 직전 봉이 자리에 닿고, 종가는 자리 반대편으로 안 빠졌고, CPR 근사 모양 → cfg.testR
       const testSig = async z => {
         if (!(z.st === 'new' || z.st === '근처') || !pb) return false;
         const d = z.sd === '롱' ? 1 : -1, lo2 = Math.min(b.l, pb.l), hi2 = Math.max(b.h, pb.h);
         const at = d > 0 ? (lo2 <= z.hi && b.c >= z.lo) : (hi2 >= z.lo && b.c <= z.hi);
         if (!at || !cprLike(pb, b, z.sd, cfg.cprR)) return false;
         if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) return false;
-        const sh = sheet(z, mk, cfg, Z, 'market', b.c, { cap: 0.5 });
+        const sh = sheet(z, mk, cfg, Z, 'market', b.c, { cap: cfg.testR });
         z.st = '진입 검토';
         if (sh.pass) return true;
         const vr = (b.v / pb.v).toFixed(2), br = (Math.abs(b.c - b.o) / Math.abs(pb.c - pb.o)).toFixed(2);
-        await push(env, `🧪 ${zTag(z)} ${z.sd} 자리 #${z.id} 시험 신호 ½R (CPR 근사)`, `${zLine(z)}\n직전 봉을 반대로 덮은 1H 마감 · 몸통 ${br}배 · 거래량 ${vr}배 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n진짜 CPR이 아니라 근사 신호예요. 근거가 아직 22건(2개월)뿐이라 ½R로만.\n\n${sh.text}\n\n${draft(z, mk, sh, '1H 마감 · CPR 근사 시험 신호')}`, 4, await planButtons(env, z, sh, '시험', '1H 마감'));
+        await push(env, `🧪 ${zTag(z)} ${z.sd} 자리 #${z.id} 시험 신호 ${sh.mult < 1 ? '½R' : '1R'} (CPR 근사)`, `${zLine(z)}\n직전 봉을 반대로 덮은 1H 마감 · 몸통 ${br}배 · 거래량 ${vr}배 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n진짜 CPR이 아니라 근사 신호예요 (확인된 진짜 CPR 12개 중 10개 일치). 멤버방에 강사 CPR이 같이 떴는지 확인.\n\n${sh.text}\n\n${draft(z, mk, sh, '1H 마감 · CPR 근사 시험 신호')}`, 4, await planButtons(env, z, sh, '시험', '1H 마감'));
         z.test = true; return true;
       };
       for (const z of Z) {
