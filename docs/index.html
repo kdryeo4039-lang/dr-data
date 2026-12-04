@@ -2437,10 +2437,10 @@ function renderInst(){const c=instCfg(),box=$('#izList');if(!box)return;
   $('#izSum').textContent=!c.key?'(연결 안 됨)':IZ.err?'· '+IZ.err:`· ${IZ.list.length}개 · ${IZ.c||''}`;
   box.innerHTML=!c.key?'<div class="mut">봇 주소와 사이트 키를 넣고 연결을 누르세요.</div>':IZ.err?`<div class="mut">연결 실패: ${IZ.err}</div>`:
     IZ.list.length?IZ.list.map(z=>`<div style="margin-bottom:6px">${z.own?'[내]':'[강사]'} #${z.id} <b style="color:${z.sd==='롱'?'#2fbf71':'#ff6b6b'}">${z.sd}</b> ${fmtP(z.lo)}${z.hi!==z.lo?'~'+fmtP(z.hi):''} <span class="mut">${(z.txt||'').replace(/[<>&]/g,'')}</span>${instPlanHTML(z)}</div>`).join(''):'<div class="mut">등록된 자리가 없어요.</div>'}
-function instPlan(z){if(IZ.c!==S.contract||!S.bars||S.bars.length<3)return null;const H4=h4Cached();if(!H4){obBars('4h').then(()=>renderInst()).catch(()=>{});return null}
+function instPlan(z){if(IZ.c!==S.contract||!S.bars||S.bars.length<3)return null;const H4=h4Cached();if(!H4){obBars('4h').then(()=>{renderInst();if(page==='bot')renderBot()}).catch(()=>{});return null}
   const zz={bot:z.lo,top:z.hi,mid:(z.lo+z.hi)/2,side:z.sd,g:z.own?'내':'강사',parts:[]};
   const TL=IZ.list.filter(o=>o.sd!==z.sd&&o.id!==z.id).map(o=>({p:z.sd==='롱'?o.lo:o.hi,n:`${o.own?'[내]':'[강사]'} #${o.id} ${o.sd} 자리`}));
-  let H1=S.interval==='1h'?S.bars:(obCache[S.source+S.contract+'1h']||{}).b;if(!H1){obBars('1h').then(()=>renderInst()).catch(()=>{});return null}
+  let H1=S.interval==='1h'?S.bars:(obCache[S.source+S.contract+'1h']||{}).b;if(!H1){obBars('1h').then(()=>{renderInst();if(page==='bot')renderBot()}).catch(()=>{});return null}
   return planZone(zz,z.sd,H1,{},TL,H4,z.inv)}
 function instPlanHTML(z){const p=instPlan(z);if(!p)return'';
   return`<ul style="margin:2px 0 0;font-size:12.5px">${planLines(p)}${p.pass?'':`<li>1차 익절 ${fmtP(p.tg)} (${esc(p.tgN)}, ${p.net.toFixed(2)}R) · 2차 ${fmtP(p.tg2)} (${p.net2.toFixed(2)}R) — 1차에서 절반 후 본절</li><li class="mut">${esc(p.st.t)}</li>`}</ul>`}
