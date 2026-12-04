@@ -95,7 +95,7 @@ async function onMessage(env, m) {
   // 그 밖의 글 = 강사 글로 보고 자리 해석
   const px = await lastPrice(cfg.c);
   const found = parseZones(text, px);
-  if (!found.length) return say(env, `가격 자리를 못 찾았어요 (현재가 ${fmt(px)} 기준 ±8% 안의 숫자 자리만 봐요).\n이름으로만 적힌 자리(예: 4H 녹색선)는 /추가 숏 64500 65500 처럼 직접 넣어 주세요.`);
+  if (!found.length) return say(env, `가격 자리를 못 찾았어요 (현재가 ${fmt(px)} 기준 ±12% 안의 숫자 자리만 봐요).\n이름으로만 적힌 자리(예: 4H 녹색선)는 /추가 숏 64500 65500 처럼 직접 넣어 주세요.`);
   return register(env, cfg, found, (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글');
 }
 
@@ -132,6 +132,7 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 // 지난 매매 정리: 「인용」 → 결과 형식, 또는 체결·미체결·수익 이야기
 const PAST = /미진입|미체결|놓쳤|놓친|못 ?잡|평단이|ROE|USDT|진입해서|진입했|익절했|손절했|에서 반등|에서 저항,|맞고 하락|가져갈 점|반등 후 하락|끝났다면|였다면|했다면/;
 const NEG = /(진입|롱|숏)[^,.]{0,8}(안 ?함|하지 않|않는|않음)|금지|비추/;
+const CHASE = /쫓아가는|추격|흔들릴/;   // "52K에서 쫓아가는 숏은 흔들릴 수 있다" = 하지 말라는 경고
 function isRecap(line) {
   if (PAST.test(line)) return true;
   const q = line.lastIndexOf('」'), a = line.lastIndexOf('→');
@@ -149,10 +150,10 @@ function parseZones(raw, px) {
     const hasL = line.includes('롱'), hasS = line.includes('숏'), res = line.includes('저항'), sup = line.includes('지지');
     const sd = hasL && !hasS ? '롱' : hasS && !hasL ? '숏' : sec || (res && !sup ? '숏' : sup && !res ? '롱' : null);
     if (!sd) continue;
-    if (hasL !== hasS && NEG.test(line)) continue;                                 // "79K 초반 롱 진입 안 함" 같은 금지 줄
+    if ((hasL !== hasS && NEG.test(line)) || CHASE.test(line)) continue;                                 // "79K 초반 롱 진입 안 함" 같은 금지 줄
     for (const [lo, hi] of levelsIn(line)) {
       const mid = (lo + hi) / 2;
-      if (mid < px * 0.92 || mid > px * 1.08) continue;
+      if (mid < px * 0.88 || mid > px * 1.12) continue;
       if (sd === '롱' && lo > px * 1.002) continue;
       if (sd === '숏' && hi < px * 0.998) continue;
       out.push({ sd, lo, hi, txt: line.slice(0, 60) });
