@@ -642,7 +642,7 @@ function showPage(p){
   if(p==='analysis')runAnalysis();
   if(p==='vault')showVault(store.get('vt','journal'));
   if(p==='terminal'){$('#c_contract').value=S.contract;calc()}
-  if(p==='bot'&&typeof renderBot==='function'){renderBot();if(typeof loadInst==='function')loadInst()}
+  if(p==='bot')setTimeout(()=>{try{renderBot();loadInst()}catch(e){console.warn(e)}},0);   // 새로고침 직후엔 봇 연결 코드가 아직 안 읽혀서 한 박자 뒤에
   window.scrollTo(0,0);
 }
 $$('.side button').forEach(b=>b.addEventListener('click',()=>{const p=b.dataset.pg;
