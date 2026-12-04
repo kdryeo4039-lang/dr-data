@@ -10,6 +10,7 @@
  *
  * 필요한 설정 (Cloudflare 대시보드 → 이 Worker → 설정)
  *  - KV 바인딩: 이름 DR
+ *  - (선택) Workers AI 바인딩: 이름 AI → 강사 글을 AI가 읽고 자리를 뽑음 (없으면 단어 규칙으로)
  *  - 비밀 값: TG_TOKEN(봇 토큰), WEBHOOK_SECRET(아무 긴 문자열), TG_CHAT(내 채팅 ID, /id 로 확인), NTFY_TOPIC(선택),
  *             SITE_KEY(선택: 사이트 차트에 자리를 띄울 때 쓰는 키, 아무 긴 문자열)
  *  - 트리거 → Cron: * * * * *
@@ -21,7 +22,7 @@ const FM = 0.0002, FT = 0.0005;
 const DEF = { seed: 1000, risk: 1, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 72 };
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const u = new URL(req.url);
     if (u.pathname === '/setup') {
       if (!env.WEBHOOK_SECRET || u.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('key가 맞지 않아요', { status: 403 });
@@ -32,8 +33,10 @@ export default {
       if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) return new Response('no', { status: 403 });
       const up = await req.json().catch(() => null);
       const m = up && up.message;
-      if (m) await onMessage(env, m).catch(e => say(env, '오류: ' + e.message, m.chat.id));
-      if (up && up.callback_query) await onButton(env, up.callback_query).catch(() => {});
+      // AI 해석이 수십 초 걸릴 수 있어 텔레그램에는 바로 답하고 뒤에서 처리
+      const job = m ? onMessage(env, m).catch(e => say(env, '오류: ' + e.message, m.chat.id))
+        : up && up.callback_query ? onButton(env, up.callback_query).catch(() => {}) : null;
+      if (job) { if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job; }
       return new Response('ok');
     }
     if (u.pathname === '/zones') {   // 사이트 차트용: 등록된 자리 목록 (SITE_KEY 필요, 유료 자리라 키 없으면 안 줌)
@@ -116,12 +119,18 @@ async function onMessage(env, m) {
   if (text.startsWith('/')) return say(env, HELP);
   // 그 밖의 글 = 강사 글로 보고 자리 해석
   const px = await lastPrice(cfg.c);
-  const found = parseZones(text, px);
-  if (!found.length) return say(env, `가격 자리를 못 찾았어요 (현재가 ${fmt(px)} 기준 ±12% 안의 숫자 자리만 봐요).\n이름으로만 적힌 자리(예: 4H 녹색선)는 /추가 숏 64500 65500 처럼 직접 넣어 주세요.`);
-  return register(env, cfg, found, (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글');
+  const src = (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글';
+  let ai = null; try { ai = await aiZones(env, text, px); } catch (e) { ai = null; }
+  const found = ai ? ai.zones : parseZones(text, px);
+  const note = [];
+  if (ai) note.push(`🤖 AI가 글을 읽고 뽑은 자리예요 (${ai.model.split('/').pop()}).`);
+  else note.push(env.AI ? '⚠ AI 해석이 실패해서 단어 규칙으로 읽었어요. 꼭 확인하세요.' : '단어 규칙으로 읽었어요 (AI 연결 전).');
+  if (ai && ai.named.length) note.push('가격 없이 이름만 있는 자리: ' + ai.named.map(n => `${n.side} ${n.name}`).join(' · '));
+  if (!found.length) return say(env, `${note.join('\n')}\n\n진입할 가격 자리를 못 찾았어요 (현재가 ${fmt(px)} 기준 ±12% 안).\n빠진 자리는 /추가 숏 64500 65500 처럼 직접 넣어 주세요.`);
+  return register(env, cfg, found, src, note);
 }
 
-async function register(env, cfg, found, src) {
+async function register(env, cfg, found, src, note = []) {
   const Z = await getJ(env, 'zones', []);
   let id = Z.reduce((a, z) => Math.max(a, z.id), 0);
   const now = Date.now() / 1000, added = [];
@@ -133,7 +142,7 @@ async function register(env, cfg, found, src) {
   }
   await putJ(env, 'zones', Z);
   const mk = await market(cfg.c);
-  const lines = [`[${src === '내 자리' ? '내 자리' : '강사 자리'} 등록] ${src} · ${added.length}개 새로 등록 (전체 ${Z.length}개)`, `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name} → ${mk.allow.join('·') || '쉼'}`, ''];
+  const lines = [`[${src === '내 자리' ? '내 자리' : '강사 자리'} 등록] ${src} · ${added.length}개 새로 등록 (전체 ${Z.length}개)`, `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name} → ${mk.allow.join('·') || '쉼'}`, ...note, ''];
   for (const z of added) lines.push(zLine(z), sheet(z, mk, cfg, Z, 'limit').text, '');
   lines.push(added.length ? '강사 말과 다르게 읽은 자리(경고·지난 결과·목표가 등)는 아래 ❌ 버튼으로 지우세요. 빠진 자리는 /추가 숏 64500 65500' : '새로 등록된 자리는 없어요 (이미 있는 자리는 유효 시간만 늘렸어요).');
   const kb = added.map(z => [{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]);
@@ -161,6 +170,59 @@ function isRecap(line) {
   const q = line.lastIndexOf('」'), a = line.lastIndexOf('→');
   return q >= 0 && a > q && line.indexOf('「') < line.indexOf('→');           // 「어제 말한 자리」 → 그 뒤 결과
 }
+/* ---------- AI 해석 (Cloudflare Workers AI · 계정 안에서 처리, 무료 한도 안) ---------- */
+const AI_MODELS = ['@cf/qwen/qwen3-30b-a3b-fp8', '@cf/openai/gpt-oss-120b', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
+const AI_SYS = `너는 코인 선물 강사의 시황 글에서 "지금 진입을 검토할 BTC 가격 자리"만 뽑는 도우미다.
+규칙:
+1) 롱(지지에서 매수) 또는 숏(저항에서 매도) 진입 자리만 뽑는다.
+2) 빼야 할 것: "하지 말라·쫓아가지 말라·금지·흔들릴 수 있다" 같은 경고, 지난 매매 결과와 복기, 최종 목표가나 하락 목표, 장기 현물 매집 구간, BTC가 아닌 종목(ETH·나스닥·SOXL 등), 이미 깨져 무효라고 한 자리.
+3) 가격 변환: "50K 초반"=50000~50330, "50K 중반"=50330~50660, "50K 후반"=50660~50990, "52K 부근"=51850~52150, "64.5~65.5K"=64500~65500, 숫자 하나 "56.5K"=56400~56600.
+4) 가격 숫자 없이 이름만 있는 자리(예: "1H SAFE 녹색선", "날봉 빨간 영역 OB")는 named에 넣는다.
+5) why에는 그 자리의 근거가 되는 글의 표현을 40자 이내로 그대로 옮긴다.
+설명 없이 JSON 하나만 출력: {"zones":[{"side":"롱","lo":50000,"hi":50330,"why":"..."}],"named":[{"side":"숏","name":"..."}]}`;
+async function aiZones(env, text, px) {
+  if (!env.AI) return null;
+  const messages = [{ role: 'system', content: AI_SYS }, { role: 'user', content: `현재 BTC 가격: ${Math.round(px)}\n\n글:\n${text.normalize('NFKC').slice(0, 9000)}` }];
+  for (const model of AI_MODELS) {
+    try {
+      const r = await env.AI.run(model, { messages, max_tokens: 1500, temperature: 0.1 });
+      const raw = typeof r === 'string' ? r : r && (typeof r.response === 'string' ? r.response : r.response ? JSON.stringify(r.response)
+        : r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content : r.output_text || '');
+      const j = parseAiJson(raw);
+      if (!j) continue;
+      return { model, ...cleanAi(j, px) };
+    } catch (e) { /* 다음 모델로 */ }
+  }
+  return null;
+}
+function parseAiJson(raw) {
+  const t = String(raw || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(json)?/g, '');
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  try { const j = JSON.parse(t.slice(a, b + 1)); return Array.isArray(j.zones) ? j : null; } catch (e) { return null; }
+}
+function cleanAi(j, px) {
+  const zones = [];
+  for (const z of j.zones || []) {
+    const sd = /롱|long/i.test(z.side) ? '롱' : /숏|short/i.test(z.side) ? '숏' : null;
+    let lo = +z.lo, hi = +(z.hi || z.lo); if (!sd || !(lo > 0) || !(hi > 0)) continue;
+    if (lo > hi) [lo, hi] = [hi, lo];
+    if (hi - lo < 1) { lo -= 100; hi += 100; }
+    const mid = (lo + hi) / 2;
+    if (mid < px * 0.88 || mid > px * 1.12) continue;
+    if (sd === '롱' && lo > px * 1.002) continue;
+    if (sd === '숏' && hi < px * 0.998) continue;
+    zones.push({ sd, lo, hi, txt: ('AI: ' + String(z.why || '')).slice(0, 120) });
+  }
+  const m = [];
+  for (const z of zones.sort((a, b) => a.lo - b.lo)) {
+    const p = m.find(x => x.sd === z.sd && x.lo <= z.hi && x.hi >= z.lo);
+    if (p) { p.lo = Math.min(p.lo, z.lo); p.hi = Math.max(p.hi, z.hi); } else m.push({ ...z });
+  }
+  const named = (j.named || []).map(n => ({ side: /롱|long/i.test(n.side) ? '롱' : '숏', name: String(n.name || '').slice(0, 40) })).filter(n => n.name).slice(0, 8);
+  return { zones: m, named };
+}
+
 const PART = { '초반': [0, .33], '중반': [.33, .66], '후반': [.66, .99] };
 function parseZones(raw, px) {
   const t = raw.normalize('NFKC'); let sec = null; const out = [];
@@ -351,4 +413,4 @@ async function tick(env) {
 }
 
 const fmt = (v, p = 1) => isFinite(v) ? Number(v).toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p }) : '–';
-export { parseZones, levelsIn, coreState, boxStop, sheet };
+export { parseZones, levelsIn, coreState, boxStop, sheet, parseAiJson, cleanAi };
