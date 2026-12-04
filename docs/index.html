@@ -352,6 +352,15 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
         </div>
         <p class="mut" style="font-size:12.5px;margin:6px 0 0">텔레그램에서 @BotFather로 봇을 만들어 토큰을 받고, 그 봇에 아무 말이나 보낸 뒤 채팅 ID를 넣으세요. 토큰은 이 브라우저에만 저장돼요.</p>
       </details>
+      <details style="margin-top:10px" id="izBox"><summary style="font-size:13.5px;font-weight:600">강사 자리 봇 연결 <span class="mut" id="izSum" style="font-weight:400"></span></summary>
+        <div class="form" style="margin-top:8px">
+          <label class="full">봇 주소<input id="izUrl" placeholder="https://….workers.dev" autocomplete="off"></label>
+          <label>사이트 키<input id="izKey" type="password" placeholder="Cloudflare SITE_KEY와 같은 값" autocomplete="off"></label>
+          <div style="align-self:end"><button class="btn sm" id="izGo">연결</button></div>
+        </div>
+        <p class="mut" style="font-size:12.5px;margin:6px 0 4px">봇에 등록된 강사 자리·내 자리를 차트에 점선 박스로 그려요. 키는 이 브라우저에만 저장되고, 유료 자리는 공개 저장소에 올라가지 않아요.</p>
+        <div id="izList" class="allog"></div>
+      </details>
       <h3 style="margin:12px 0 6px">기록</h3>
       <div id="alLog" class="allog"></div>
     </div>
@@ -1085,8 +1094,8 @@ function drawItems(d){
   }
   return it;
 }
-let manualItems=[],autoItems=[];
-function paintOverlay(){if(ovl)ovl.set(manualItems.concat(autoItems,S.dpLines||[]))}
+let manualItems=[],autoItems=[],instItems=[];
+function paintOverlay(){if(ovl){buildInst();ovl.set(manualItems.concat(autoItems,instItems,S.dpLines||[]))}}
 function drawLabel(d,lastT){
   if(d.type==='h')return'수평 '+fmtP(d.price);
   if(d.type==='t')return'빗각'+(d.ext&&lastT?' · 지금 '+fmtP(trendAt(d,lastT)):' '+fmtP(d.p1)+' → '+fmtP(d.p2));
@@ -2359,6 +2368,26 @@ DR.bt=async function(c,Ts){const out=[];for(const T of Ts){window.__BT.T=T;DR.re
 /* 알림에서 바로 열기: …/#c=BTC_USDT */
 function openHash(){const m=location.hash.match(/c=([A-Za-z0-9_]+)/);if(m){showPage('terminal');setContract(m[1])}}
 window.addEventListener('hashchange',openHash);setTimeout(openHash,300);
+/* 강사 자리 봇 연결: Cloudflare 봇의 /zones (키 필요) → 차트에 [강사]·[내] 박스 */
+var IZ={list:[],c:null,err:'',t:0};
+function instCfg(){return store.get('inst',{url:'https://dr-zone-botwl.kdryeo4039.workers.dev',key:''})}
+function buildInst(){instItems=[];if(!IZ||!S.bars||!S.bars.length||IZ.c!==S.contract)return;
+  for(const z of IZ.list){const L=z.sd==='롱',col=L?'#2fbf71':'#ff6b6b',th=z.hi===z.lo?z.hi*.0005:0;
+    instItems.push({k:'box',t0:floorBar(Math.floor(z.t)),t1:null,top:z.hi+th,bot:z.lo-th,fill:L?'rgba(47,191,113,.10)':'rgba(255,107,107,.10)',stroke:col,dash:[5,3],
+      label:`${z.own?'[내]':'[강사]'} #${z.id} ${z.sd} ${fmtP(z.lo)}${z.hi!==z.lo?'~'+fmtP(z.hi):''}${z.st&&z.st!=='new'?' · '+z.st:''}`,lc:col})}}
+function renderInst(){const c=instCfg(),box=$('#izList');if(!box)return;
+  $('#izSum').textContent=!c.key?'(연결 안 됨)':IZ.err?'· '+IZ.err:`· ${IZ.list.length}개 · ${IZ.c||''}`;
+  box.innerHTML=!c.key?'<div class="mut">봇 주소와 사이트 키를 넣고 연결을 누르세요.</div>':IZ.err?`<div class="mut">연결 실패: ${IZ.err}</div>`:
+    IZ.list.length?IZ.list.map(z=>`<div>${z.own?'[내]':'[강사]'} #${z.id} <b style="color:${z.sd==='롱'?'#2fbf71':'#ff6b6b'}">${z.sd}</b> ${fmtP(z.lo)}${z.hi!==z.lo?'~'+fmtP(z.hi):''} <span class="mut">${(z.txt||'').replace(/[<>&]/g,'')}</span></div>`).join(''):'<div class="mut">등록된 자리가 없어요.</div>'}
+async function loadInst(){const c=instCfg();
+  if(!c.key){IZ.list=[];IZ.err='';renderInst();paintOverlay();return}
+  try{const r=await fetch(c.url.replace(/\/+$/,'')+'/zones',{headers:{'X-Key':c.key},cache:'no-store'});
+    if(!r.ok)throw new Error(r.status===403?'키가 맞지 않아요':r.status===404?'봇 코드가 예전 버전이에요':'HTTP '+r.status);
+    const j=await r.json();IZ.c=j.c;IZ.list=j.zones||[];IZ.err='';IZ.t=Date.now()}catch(e){IZ.err=e.message||'연결 안 됨';IZ.list=[]}
+  renderInst();paintOverlay()}
+(()=>{const c=instCfg();$('#izUrl').value=c.url;$('#izKey').value=c.key;
+  $('#izGo').onclick=()=>{store.set('inst',{url:$('#izUrl').value.trim()||instCfg().url,key:$('#izKey').value.trim()});loadInst()};
+  renderInst();setTimeout(loadInst,1500);setInterval(()=>{if(!document.hidden)loadInst()},120000)})();
 }
 </script>
 </body>

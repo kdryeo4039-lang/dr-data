@@ -10,7 +10,8 @@
  *
  * 필요한 설정 (Cloudflare 대시보드 → 이 Worker → 설정)
  *  - KV 바인딩: 이름 DR
- *  - 비밀 값: TG_TOKEN(봇 토큰), WEBHOOK_SECRET(아무 긴 문자열), TG_CHAT(내 채팅 ID, /id 로 확인), NTFY_TOPIC(선택)
+ *  - 비밀 값: TG_TOKEN(봇 토큰), WEBHOOK_SECRET(아무 긴 문자열), TG_CHAT(내 채팅 ID, /id 로 확인), NTFY_TOPIC(선택),
+ *             SITE_KEY(선택: 사이트 차트에 자리를 띄울 때 쓰는 키, 아무 긴 문자열)
  *  - 트리거 → Cron: * * * * *
  *  - 처음 한 번: https://<워커 주소>/setup?key=<WEBHOOK_SECRET> 열기 → 텔레그램 웹훅 연결
  */
@@ -33,6 +34,15 @@ export default {
       const m = up && up.message;
       if (m) await onMessage(env, m).catch(e => say(env, '오류: ' + e.message, m.chat.id));
       return new Response('ok');
+    }
+    if (u.pathname === '/zones') {   // 사이트 차트용: 등록된 자리 목록 (SITE_KEY 필요, 유료 자리라 키 없으면 안 줌)
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'X-Key', 'access-control-allow-methods': 'GET, OPTIONS', 'cache-control': 'no-store' };
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+      if (!env.SITE_KEY || req.headers.get('X-Key') !== env.SITE_KEY) return new Response('no', { status: 403, headers: cors });
+      const cfg = await cfgOf(env), now = Date.now() / 1000;
+      const Z = (await getJ(env, 'zones', [])).filter(z => z.exp > now && z.st !== 'done')
+        .map(z => ({ id: z.id, sd: z.sd, lo: z.lo, hi: z.hi, txt: z.txt, st: z.st, own: !!z.own, t: z.t, exp: z.exp }));
+      return new Response(JSON.stringify({ c: cfg.c, zones: Z, now }), { headers: { ...cors, 'content-type': 'application/json; charset=utf-8' } });
     }
     return new Response('DR 강사 자리 봇', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   },
