@@ -1503,7 +1503,7 @@ $$('[data-obtf]').forEach(c=>c.addEventListener('change',()=>{AC.tf[c.dataset.ob
 const AL={on:store.get('alOn',false),near:store.get('alNear',.1),auto:store.get('alAuto',false),prices:store.get('alPrices',[]),log:store.get('alLog',[]),last:{},fired:{},tg:store.get('tg',{token:'',chat:''})};
 let audioCtx=null;
 function beep(){try{if(!audioCtx)return;const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=880;g.gain.setValueAtTime(.18,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.5);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.5)}catch(e){}}
-function tgSend(text){const{token,chat}=AL.tg;if(!token||!chat)return;fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage?chat_id=${encodeURIComponent(chat)}&text=${encodeURIComponent(text)}`,{mode:'no-cors'}).catch(()=>{})}
+function tgSend(text){const{token,chat}=AL.tg;if(!token||!chat)return;fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`,{method:'POST',mode:'no-cors',body:new URLSearchParams({chat_id:chat,text})}).catch(()=>{})}   // 채팅 ID·내용은 주소가 아니라 본문으로
 function fire(c,msg){
   const text=`[${c}] ${msg}`;
   AL.log.unshift({t:Date.now(),text});AL.log=AL.log.slice(0,50);store.set('alLog',AL.log);renderAlLog();
@@ -2254,8 +2254,9 @@ $('#nDel').addEventListener('click',e=>{const b=e.target;if(!b.dataset.arm){b.da
 
 /* ---------- 백업 / 복원 ---------- */
 $('#backupBtn').addEventListener('click',()=>{
-  const data={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(PFX))data[k]=localStorage.getItem(k)}}catch(e){}
-  download(`DR-데스크-백업-${today()}.json`,JSON.stringify({app:'dr-desk',v:2,data},null,1),'application/json');toast('백업 파일을 저장했어요');
+  // 봇 토큰·API 키·사이트 키는 백업 파일에 넣지 않음 (파일이 새도 계정이 안 털리게)
+  const SECRET=[PFX+'tg',PFX+'keys',PFX+'inst'],data={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(PFX)&&!SECRET.includes(k))data[k]=localStorage.getItem(k)}}catch(e){}
+  download(`DR-데스크-백업-${today()}.json`,JSON.stringify({app:'dr-desk',v:2,data},null,1),'application/json');toast('백업 파일을 저장했어요 (봇 토큰·키는 빼고)');
 });
 $('#restoreIn').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;

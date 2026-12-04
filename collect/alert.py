@@ -23,7 +23,7 @@ def send(title, msg, pri=3, tags=None, c=None):
     m = msg.encode()[:3800].decode(errors="ignore")  # ntfy 한 건 4KB 제한 (한글 3바이트)
     body = {"topic": TOPIC, "title": title, "message": m, "priority": pri, "tags": tags or []}
     if c: body["click"] = f"{SITE}#c={c}"
-    print(f"--- [{pri}] {title}\n{msg}\n")
+    print(f"--- [{pri}] {title}")   # 본문(진입가·수량)은 공개 Actions 로그에 남기지 않음
     if DRY: return
     req = urllib.request.Request('https://ntfy.sh/', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     for i in range(3):

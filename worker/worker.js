@@ -30,9 +30,9 @@ export default {
       return new Response('웹훅 연결: ' + JSON.stringify(r), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     }
     if (u.pathname === '/tg' && req.method === 'POST') {
-      if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) return new Response('no', { status: 403 });
+      if (!env.WEBHOOK_SECRET || req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) return new Response('no', { status: 403 });
       const up = await req.json().catch(() => null);
-      const m = up && up.message;
+      const m = up && up.message && up.message.chat ? up.message : null;
       // AI 해석이 수십 초 걸릴 수 있어 텔레그램에는 바로 답하고 뒤에서 처리
       const job = m ? onMessage(env, m).catch(e => say(env, '오류: ' + e.message, m.chat.id))
         : up && up.callback_query ? onButton(env, up.callback_query).catch(() => {}) : null;
@@ -65,6 +65,7 @@ async function say(env, text, chat, markup) {
 // [❌ #3 삭제] 버튼: 잘못 읽은 자리를 바로 지움
 async function onButton(env, q) {
   const chat = String(q.message && q.message.chat && q.message.chat.id);
+  if (q.from && String(q.from.id) !== String(env.TG_CHAT)) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
   if (!env.TG_CHAT || chat !== String(env.TG_CHAT)) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: '등록된 채팅이 아니에요' });
   const m = /^del:(\d+)$/.exec(q.data || '');
   if (!m) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
@@ -87,8 +88,10 @@ const cfgOf = async env => Object.assign({}, DEF, await getJ(env, 'cfg', {}));
 /* ---------- 메시지 처리 ---------- */
 async function onMessage(env, m) {
   const chat = String(m.chat.id), text = (m.text || m.caption || '').trim();
-  if (text === '/id' || text === '/start') return say(env, `내 채팅 ID: ${chat}\nCloudflare 비밀 값 TG_CHAT에 이 숫자를 넣으세요.`, chat);
-  if (!env.TG_CHAT || chat !== String(env.TG_CHAT)) return say(env, '등록된 채팅이 아니에요. /id 로 채팅 ID를 확인해 TG_CHAT에 넣으세요.', chat);
+  if (m.chat.type && m.chat.type !== 'private') return;                      // 단체방에서 온 명령은 무시 (방 사람 누구나 명령하는 걸 막음)
+  if (!env.TG_CHAT) return (text === '/id' || text === '/start') ? say(env, `내 채팅 ID: ${chat}\nCloudflare 비밀 값 TG_CHAT에 이 숫자를 넣으세요.`, chat) : null;
+  if (chat !== String(env.TG_CHAT)) return;                                     // 등록된 주인 말고는 아무 답도 안 함 (설정 노출·쿼터 낭비 방지)
+  if (text === '/id' || text === '/start') return say(env, `내 채팅 ID: ${chat} (등록된 주인이에요)`, chat);
   const cfg = await cfgOf(env);
   const cmd = text.split(/\s+/);
   if (/^\/(도움|help)$/.test(cmd[0])) return say(env, HELP);
@@ -245,7 +248,8 @@ function parseZones(raw, px) {
     const sd = hasL && !hasS ? '롱' : hasS && !hasL ? '숏' : sec || (res && !sup ? '숏' : sup && !res ? '롱' : null);
     if (!sd) continue;
     if ((hasL !== hasS && NEG.test(line)) || CHASE.test(line)) continue;                                 // "79K 초반 롱 진입 안 함" 같은 금지 줄
-    for (const [lo, hi] of levelsIn(line)) {
+    const lineP = line.replace(/(손절|익절|목표가?|TP|SL)\s*[:：]?\s*[\d.,]+\s*[Kk]?(\s*[~\-–]\s*[\d.,]+\s*[Kk]?)?/g, ' ');
+    for (const [lo, hi] of levelsIn(lineP)) {
       const mid = (lo + hi) / 2;
       if (mid < px * 0.88 || mid > px * 1.12) continue;
       if (sd === '롱' && lo > px * 1.002) continue;
@@ -286,7 +290,7 @@ async function gate(path) { const r = await fetch(GATE + path, { headers: { 'use
 async function lastPrice(c) { const t = await gate(`tickers?contract=${c}`); return +t[0].last; }
 const bars = j => j.map(k => ({ t: +k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c })).sort((a, b) => a.t - b.t);
 async function market(c) {
-  const [h1, d1, info, last] = await Promise.all([gate(`candlesticks?contract=${c}&interval=1h&limit=400`), gate(`candlesticks?contract=${c}&interval=1d&limit=200`), gate(`contracts/${c}`), lastPrice(c)]);
+  const [h1, d1, info, last] = await Promise.all([gate(`candlesticks?contract=${c}&interval=1h&limit=400`), gate(`candlesticks?contract=${c}&interval=1d&limit=1000`), gate(`contracts/${c}`), lastPrice(c)]);
   const H = bars(h1), D = bars(d1), core = coreState(D);
   const allow = core.st === 'T' ? [core.d > 0 ? '롱' : '숏'] : core.st === 'R' ? boxSide(core.box, last) : [];
   return { c, H, D, last, core, allow, rest: core.st !== 'T' && !(core.st === 'R' && allow.length), qm: +info.quanto_multiplier || 0.0001, levMax: +info.leverage_max || 100, mmr: +info.maintenance_rate || 0.005, prec: decimals(info.order_price_round) };
@@ -313,10 +317,10 @@ function coreState(D) {
 }
 
 /* ---------- 손절·익절·주문서 ---------- */
-function atr(H, n = 14) { const r = H.slice(-n - 1); let s = 0; for (let i = 1; i < r.length; i++) s += Math.max(r[i].h - r[i].l, Math.abs(r[i].h - r[i - 1].c), Math.abs(r[i].l - r[i - 1].c)); return s / Math.max(1, r.length - 1); }
+function atr(H, n = 14) { const r = H.slice(-n - 2, -1); /* 진행 중인 마지막 봉은 빼고 */ let s = 0; for (let i = 1; i < r.length; i++) s += Math.max(r[i].h - r[i].l, Math.abs(r[i].h - r[i - 1].c), Math.abs(r[i].l - r[i - 1].c)); return s / Math.max(1, r.length - 1); }
 function boxStop(H, z) {   // 자리 가격대를 지나간 1H 봉이 뭉친 최근 구간(4봉 이상)을 꼬리까지 묶어 그 바깥
   const d = z.sd === '롱' ? 1 : -1, lo = z.lo * 0.998, hi = z.hi * 1.002;
-  const hit = H.slice(-240).filter(b => b.l <= hi && b.h >= lo).map(b => b.t);
+  const hit = H.slice(-241, -1).filter(b => b.l <= hi && b.h >= lo).map(b => b.t);   // 마감된 봉만
   let sl = null;
   if (hit.length) {
     const run = [hit[hit.length - 1]];
@@ -327,7 +331,7 @@ function boxStop(H, z) {   // 자리 가격대를 지나간 1H 봉이 뭉친 최
       sl = d < 0 ? (bh > z.hi ? bh * 1.001 : null) : (bl < z.lo ? bl * 0.999 : null);
     }
   }
-  const buf = Math.max(z.hi * 0.0015, atr(H)), near = d < 0 ? z.hi + buf : z.lo - buf;
+  const edge = d < 0 ? z.hi : z.lo, buf = Math.max(edge * 0.0015, atr(H)), near = edge + d * -buf;
   // 박스가 너무 크면(급락·급등 구간을 통째로 묶은 경우) 의미 없는 먼 손절이 됨 → 자리 바로 바깥 + ATR로 (강의: 손절은 구간 바로 바깥)
   const far = Math.max(z.hi * 0.012, 2 * atr(H));
   if (!sl || Math.abs(sl - (d < 0 ? z.hi : z.lo)) > far) sl = near;
