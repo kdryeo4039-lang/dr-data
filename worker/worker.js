@@ -232,7 +232,10 @@ function boxStop(H, z) {   // 자리 가격대를 지나간 1H 봉이 뭉친 최
       sl = d < 0 ? (bh > z.hi ? bh * 1.001 : null) : (bl < z.lo ? bl * 0.999 : null);
     }
   }
-  if (!sl) { const buf = Math.max(z.hi * 0.0015, atr(H)); sl = d < 0 ? z.hi + buf : z.lo - buf; }
+  const buf = Math.max(z.hi * 0.0015, atr(H)), near = d < 0 ? z.hi + buf : z.lo - buf;
+  // 박스가 너무 크면(급락·급등 구간을 통째로 묶은 경우) 의미 없는 먼 손절이 됨 → 자리 바로 바깥 + ATR로 (강의: 손절은 구간 바로 바깥)
+  const far = Math.max(z.hi * 0.012, 2 * atr(H));
+  if (!sl || Math.abs(sl - (d < 0 ? z.hi : z.lo)) > far) sl = near;
   return sl;
 }
 function sheet(z, mk, cfg, Z, mode, entryPx, wickSL) {
@@ -258,7 +261,7 @@ function sheet(z, mk, cfg, Z, mode, entryPx, wickSL) {
   const buy = d > 0 ? '매수' : '매도', sell = d > 0 ? '매도' : '매수';
   const lines = [
     `${z.sd} ${mode === 'limit' ? '지정가' : '시장가(1H 마감 확인)'} · ${ctr ? (mk.rest ? '날봉 쉼(판정 중) → ' : '날봉 반대 단타 → ') + (mult < 1 ? '½R' : '1R') : '날봉 방향 → 1R'}`,
-    `진입 ${f(E)} · 손절 ${f(SL)} (${stopPct.toFixed(2)}%, 1H 박스 바깥)`,
+    `진입 ${f(E)} · 손절 ${f(SL)} (${stopPct.toFixed(2)}%, 1H 박스·자리 바깥)`,
     `1차 익절 ${f(tp1)} (${r1.toFixed(1)}R) · 완익 ${f(tp2)} (${r2.toFixed(1)}R)${opp[0] ? ' — 반대편 강사 자리' : ''}`,
     `1R ${R1.toFixed(2)} USDT · ${cts}계약 · ${lev}x 격리 · 증거금 ${margin.toFixed(2)} (시드의 ${(margin / cfg.seed * 100).toFixed(1)}%)`,
     `① ${mode === 'limit' ? '지정가' : '시장가'} ${buy} ${f(E)} × ${cts}계약 (= ${(cts * mk.qm).toFixed(4)} ${mk.c.split('_')[0]} · 약 ${(cts * mk.qm * E).toFixed(0)} USDT)`,
