@@ -178,9 +178,11 @@ const AI_SYS = `너는 코인 선물 강사의 시황 글에서 "지금 진입�
 2) 빼야 할 것: "하지 말라·쫓아가지 말라·금지·흔들릴 수 있다" 같은 경고, 지난 매매 결과와 복기, 최종 목표가나 하락 목표, 장기 현물 매집 구간, BTC가 아닌 종목(ETH·나스닥·SOXL 등), 이미 깨져 무효라고 한 자리.
 3) 가격 변환: "50K 초반"=50000~50330, "50K 중반"=50330~50660, "50K 후반"=50660~50990, "52K 부근"=51850~52150, "64.5~65.5K"=64500~65500, 숫자 하나 "56.5K"=56400~56600.
 4) 가격 숫자 없이 이름만 있는 자리(예: "1H SAFE 녹색선", "날봉 빨간 영역 OB")는 named에 넣는다.
-5) why에는 그 자리의 근거가 되는 글의 표현을 40자 이내로 그대로 옮긴다.
+5) "현재 52K 부근"처럼 지금 가격 위치를 설명한 숫자, 이미 지나간 일을 말한 숫자는 자리가 아니다.
+6) why에는 그 가격이 적힌 원문 문장을 가격 표현까지 포함해서 그대로 옮긴다 (60자 이내, 예: "「50K 초반」 = 4H 급락 후 큰 폭 횡보가 나온 자리").
 설명 없이 JSON 하나만 출력: {"zones":[{"side":"롱","lo":50000,"hi":50330,"why":"..."}],"named":[{"side":"숏","name":"..."}]}`;
 async function aiZones(env, text, px) {
+  const plain = text.normalize('NFKC');
   if (!env.AI) return null;
   const messages = [{ role: 'system', content: AI_SYS }, { role: 'user', content: `현재 BTC 가격: ${Math.round(px)}\n\n글:\n${text.normalize('NFKC').slice(0, 9000)}` }];
   for (const model of AI_MODELS) {
@@ -190,7 +192,7 @@ async function aiZones(env, text, px) {
         : r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content : r.output_text || '');
       const j = parseAiJson(raw);
       if (!j) continue;
-      return { model, ...cleanAi(j, px) };
+      return { model, ...cleanAi(j, px, plain) };
     } catch (e) { /* 다음 모델로 */ }
   }
   return null;
@@ -201,8 +203,10 @@ function parseAiJson(raw) {
   if (a < 0 || b <= a) return null;
   try { const j = JSON.parse(t.slice(a, b + 1)); return Array.isArray(j.zones) ? j : null; } catch (e) { return null; }
 }
-function cleanAi(j, px) {
+function cleanAi(j, px, plain = '') {
   const zones = [];
+  const squash = x => String(x || '').normalize('NFKC').replace(/[\s「」"'·,]/g, '');
+  const body = squash(plain);
   for (const z of j.zones || []) {
     const sd = /롱|long/i.test(z.side) ? '롱' : /숏|short/i.test(z.side) ? '숏' : null;
     let lo = +z.lo, hi = +(z.hi || z.lo); if (!sd || !(lo > 0) || !(hi > 0)) continue;
@@ -212,7 +216,12 @@ function cleanAi(j, px) {
     if (mid < px * 0.88 || mid > px * 1.12) continue;
     if (sd === '롱' && lo > px * 1.002) continue;
     if (sd === '숏' && hi < px * 0.998) continue;
-    zones.push({ sd, lo, hi, txt: ('AI: ' + String(z.why || '')).slice(0, 120) });
+    // 근거 검사: AI가 옮긴 원문에 가격이 있으면 그 가격이 자리와 맞아야 함 (다른 줄 근거를 붙인 착각 방지)
+    const why = String(z.why || ''), got = levelsIn(why.normalize('NFKC'));
+    if (got.length && !got.some(([a, b]) => a <= hi * 1.005 && b >= lo * 0.995)) continue;
+    const inText = body && squash(why).length >= 6 && body.includes(squash(why).slice(0, 12));
+    const mark = !got.length ? ' (가격이 원문 근거에 없음 — 확인)' : !inText && body ? ' (원문과 다른 문장 — 확인)' : '';
+    zones.push({ sd, lo, hi, txt: ('AI: ' + why).slice(0, 120) + mark });
   }
   const m = [];
   for (const z of zones.sort((a, b) => a.lo - b.lo)) {
