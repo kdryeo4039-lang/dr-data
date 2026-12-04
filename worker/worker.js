@@ -47,8 +47,9 @@ export default {
       if (!env.SITE_KEY || req.headers.get('X-Key') !== env.SITE_KEY) return new Response('no', { status: 403, headers: cors });
       const cfg = await cfgOf(env), now = Date.now() / 1000;
       const Z = (await getJ(env, 'zones', [])).filter(z => z.exp > now && z.st !== 'done')
-        .map(z => ({ id: z.id, sd: z.sd, lo: z.lo, hi: z.hi, txt: z.txt, st: z.st, own: !!z.own, t: z.t, exp: z.exp }));
-      return new Response(JSON.stringify({ c: cfg.c, zones: Z, now }), { headers: { ...cors, 'content-type': 'application/json; charset=utf-8' } });
+        .map(z => ({ id: z.id, sd: z.sd, lo: z.lo, hi: z.hi, txt: z.txt, st: z.st, own: !!z.own, t: z.t, exp: z.exp, ln: z.ln || null, inv: z.inv || null }));
+      const T = await getJ(env, 'trades', []);
+      return new Response(JSON.stringify({ c: cfg.c, zones: Z, now, trades: T, seed: cfg.seed, risk: cfg.risk }), { headers: { ...cors, 'content-type': 'application/json; charset=utf-8' } });
     }
     return new Response('DR 강사 자리 봇', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   },
@@ -69,6 +70,8 @@ async function onButton(env, q) {
   const chat = String(q.message && q.message.chat && q.message.chat.id);
   if (q.from && String(q.from.id) !== String(env.TG_CHAT)) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
   if (!env.TG_CHAT || chat !== String(env.TG_CHAT)) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: '등록된 채팅이 아니에요' });
+  const tm = /^(pl|tr):(\w+):(\w+)$/.exec(q.data || '');
+  if (tm) return onTrade(env, q, tm[2], tm[3]);
   const m = /^del:(\d+)$/.exec(q.data || '');
   if (!m) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
   const id = +m[1], Z = await getJ(env, 'zones', []), z = Z.find(x => x.id === id);
@@ -76,8 +79,8 @@ async function onButton(env, q) {
   await tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: z ? `#${id} 지웠어요` : `#${id}는 이미 없어요` });
   if (z) await say(env, `🗑 #${id} ${z.sd} ${fmt(z.lo)}${z.hi !== z.lo ? '~' + fmt(z.hi) : ''} 지웠어요. 남은 자리 ${Z.length - 1}개`);
 }
-async function push(env, title, text, pri = 4) {
-  await say(env, `🔔 ${title}\n\n${text}`);
+async function push(env, title, text, pri = 4, markup = null) {
+  await say(env, `🔔 ${title}\n\n${text}`, null, markup);
   if (env.NTFY_TOPIC) await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ topic: env.NTFY_TOPIC, title, message: new TextDecoder().decode(new TextEncoder().encode(text).slice(0, 3800)), priority: pri }) }).catch(() => {});
 }
@@ -151,6 +154,18 @@ async function onMessage(env, m) {
     if (!add.length) return say(env, `${view}\n\n${sd} 자리로 넣을 선이 없어요 (${sd === '숏' ? '현재가 위' : '현재가 아래'}에 있는 선만 넣어요): ${skip.join(' · ')}`);
     return register(env, cfg, add, '녹색선', skip.length ? [`빠진 선 (방향이 안 맞거나 12% 넘게 멂): ${skip.join(' · ')}`] : []);
   }
+  if (/^\/(일지|journal)$/.test(cmd[0])) {
+    const T = await getJ(env, 'trades', []), open = T.filter(t => t.st !== 'done');
+    await say(env, `${summary(T)}\n\n${T.slice(-8).map(trLine).join('\n') || ''}`);
+    for (const t of open) await say(env, `📒 ${trLine(t)}`, null, trKb(t));
+    return;
+  }
+  if (/^\/(결과|res)$/.test(cmd[0])) {   // /결과 3 1.4 — 실제 체결 기준 R로 고치기
+    const T = await getJ(env, 'trades', []), t = T.find(x => x.id === +cmd[1]), v = +cmd[2];
+    if (!t || !isFinite(v)) return say(env, '형식: /결과 3 1.4 (일지 번호, 실제 결과 R)');
+    t.R = v; t.usd = v * t.R1; t.st = 'done'; t.res = t.res || '직접 입력'; t.res += ' (고침)'; await putJ(env, 'trades', T);
+    return say(env, `📒 ${trLine(t)}\n${summary(T)}`);
+  }
   if (/^\/(기록|log)$/.test(cmd[0])) {   // /기록 3 — 3번 자리 공부방용 기록 초안 (지정가 기준)
     const z = Z.find(x => x.id === +cmd[1]);
     if (!z) return say(env, '형식: /기록 3 (자리 번호는 /자리 로 확인)');
@@ -221,6 +236,8 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 /반대 ½ | 1 | 막기 — 날봉 반대 방향 자리 크기
 /기록 3 — 3번 자리 공부방용 기록 초안 (2강 형식)
 /유효 96 — 새 자리 감시 시간(시간)
+/일지 — 성적 요약 · 진행 중인 매매 버튼 다시 받기
+/결과 3 1.4 — 일지 3번 결과를 실제 R로 고치기
 /설정 — 지금 설정 보기
 
 시험 신호(½R): 자리에서 CPR 근사 봉이 1H 마감하면 따로 알려요. 근거가 아직 22건뿐이라 ½R이에요.`;
@@ -473,7 +490,7 @@ function sheet(z, mk, cfg, Z, mode, entryPx, opt = {}) {
     `예상 청산 ${f(liq)}`,
   ];
   if (warn) lines.splice(5, 0, warn);
-  return { text: lines.join('\n'), E, SL, CL, tp1, tp2, ctr, mult, lossU, R1, cts, qty: cts * mk.qm, lev, stopPct, P };
+  return { text: lines.join('\n'), E, SL, CL, tp1, tp2, ctr, mult, lossU, R1, cts, qty: cts * mk.qm, lev, stopPct, P, r1, r2, clG };
 }
 
 /* ---------- 공부방 기록 초안 (초보자 클래스 2강 형식: 일봉→4H→1H · 피보 클러스터 · 매물대 · 정액매매) ----------
@@ -507,6 +524,51 @@ function cprLike(p, b, sd, r) {
   return turn && bb >= bp && b.v <= r * p.v;
 }
 
+/* ---------- 버튼 일지: 알림 → [진입함] → [1차 익절]/[손절]/[판단 손절] → [2차 익절]/[본절] → R 자동 계산 ----------
+   R은 주문서 계획 가격 기준(수수료 포함). 실제 체결가가 달랐으면 /결과 번호 R 로 고침 */
+async function planButtons(env, z, sh, kind, how) {
+  const P = await getJ(env, 'plans', []), pid = Date.now().toString(36).slice(-6);
+  P.push({ pid, zid: z.id, kind, how, sd: z.sd, E: sh.E, SL: sh.SL, CL: sh.CL, tp1: sh.tp1, tp2: sh.tp2, R1: sh.R1, mult: sh.mult, r1: sh.r1, r2: sh.r2, clG: sh.clG, txt: z.txt, t: Date.now() / 1000 });
+  await putJ(env, 'plans', P.slice(-40));
+  return { inline_keyboard: [[{ text: '✅ 진입함', callback_data: `pl:in:${pid}` }, { text: '➖ 안 들어감', callback_data: `pl:no:${pid}` }]] };
+}
+const trKb = t => t.st === 'open' ? { inline_keyboard: [[{ text: `🎯 1차 익절 (${t.r1.toFixed(1)}R)`, callback_data: `tr:tp1:${t.id}` }], [{ text: '🛑 하드 손절 (−1R)', callback_data: `tr:sl:${t.id}` }, { text: `✂ 판단 손절 (${t.clG.toFixed(1)}R)`, callback_data: `tr:cl:${t.id}` }]] }
+  : t.st === 'tp1' ? { inline_keyboard: [[{ text: `🏁 2차 익절 (합계 ${(t.r1 / 2 + t.r2 / 2).toFixed(1)}R)`, callback_data: `tr:tp2:${t.id}` }, { text: `⚖ 본절 (합계 ${(t.r1 / 2).toFixed(1)}R)`, callback_data: `tr:be:${t.id}` }]] } : null;
+const trLine = t => `일지 #${t.id} [${t.kind}] ${t.sd} ${fmt(t.E)} · ${t.st === 'done' ? `결과 ${t.R >= 0 ? '+' : ''}${t.R.toFixed(2)}R (${t.res})` : t.st === 'tp1' ? '1차 익절 후 본절 대기' : '진행 중'}`;
+async function onTrade(env, q, act, key) {
+  const ans = text => tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text });
+  const T = await getJ(env, 'trades', []);
+  if (act === 'in' || act === 'no') {
+    const P = await getJ(env, 'plans', []), p = P.find(x => x.pid === key);
+    if (!p) return ans('오래된 알림이라 계획을 못 찾았어요');
+    if (act === 'no') { await putJ(env, 'plans', P.filter(x => x.pid !== key)); return ans('패스로 기록했어요'); }
+    if (T.some(t => t.pid === key)) return ans('이미 진입으로 기록됐어요');
+    const id = T.reduce((a, t) => Math.max(a, t.id), 0) + 1;
+    const t = { id, pid: key, zid: p.zid, kind: p.kind, how: p.how, sd: p.sd, E: p.E, SL: p.SL, CL: p.CL, tp1: p.tp1, tp2: p.tp2, R1: p.R1, mult: p.mult, r1: p.r1, r2: p.r2, clG: p.clG, txt: p.txt, tin: Date.now() / 1000, st: 'open' };
+    T.push(t); await putJ(env, 'trades', T.slice(-500)); await ans('진입 기록');
+    return say(env, `📒 ${trLine(t)}\n손절 ${fmt(t.SL)} · 1차 ${fmt(t.tp1)} · 2차 ${fmt(t.tp2)} · 1R ${t.R1.toFixed(2)} USDT\n끝나면 아래 버튼을 눌러 주세요.`, null, trKb(t));
+  }
+  const t = T.find(x => x.id === +key);
+  if (!t) return ans('기록을 못 찾았어요');
+  if (t.st === 'done') return ans('이미 끝난 매매예요');
+  if (act === 'tp1' && t.st === 'open') { t.st = 'tp1'; await putJ(env, 'trades', T); await ans('1차 익절'); return say(env, `📒 ${trLine(t)}\n손절을 ${fmt(t.E)}(본절) 근처로 옮겼는지 확인!`, null, trKb(t)); }
+  const R = { sl: -1, cl: t.clG, tp2: t.r1 / 2 + t.r2 / 2, be: t.r1 / 2 }[act];
+  if (R === undefined || ((act === 'tp2' || act === 'be') && t.st !== 'tp1') || ((act === 'sl' || act === 'cl') && t.st !== 'open')) return ans('지금 상태에선 못 눌러요');
+  t.R = R; t.res = { sl: '하드 손절', cl: '판단 손절', tp2: '2차 익절', be: '1차 후 본절' }[act]; t.st = 'done'; t.tout = Date.now() / 1000; t.usd = t.R * t.R1;
+  await putJ(env, 'trades', T); await ans(t.res);
+  return say(env, `📒 ${trLine(t)} · ${t.usd >= 0 ? '+' : ''}${t.usd.toFixed(2)} USDT\n${summary(T)}`);
+}
+function summary(T) {
+  const D = T.filter(t => t.st === 'done'), out = [];
+  for (const k of ['강사', '시험', '내']) {
+    const a = D.filter(t => t.kind === k); if (!a.length) continue;
+    const R = a.map(t => t.R), w = R.filter(r => r > 0).length;
+    out.push(`[${k}] ${a.length}건 · 승률 ${(w / a.length * 100).toFixed(0)}% · 평균 ${(R.reduce((x, y) => x + y, 0) / a.length).toFixed(2)}R · 합 ${R.reduce((x, y) => x + y, 0).toFixed(1)}R${k !== '강사' ? ` · 판단 기준 30건까지 ${Math.max(0, 30 - a.length)}건` : ''}`);
+  }
+  const usd = D.reduce((x, t) => x + (t.usd || 0), 0);
+  return out.length ? `누적 ${usd >= 0 ? '+' : ''}${usd.toFixed(2)} USDT\n` + out.join('\n') : '아직 끝난 매매가 없어요.';
+}
+
 /* ---------- 매분 실행 ---------- */
 async function tick(env) {
   if (!env.TG_CHAT) return;
@@ -526,7 +588,8 @@ async function tick(env) {
       mk = mk || await market(cfg.c);
       if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) { z.near = true; dirty = true; continue; }
       const sh = sheet(z, mk, cfg, Z, 'limit');
-      await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)${sh.pass ? ' — 패스' : ''}`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sh.text}`, sh.pass ? 3 : 4);
+      const kb = sh.pass ? null : await planButtons(env, z, sh, z.own ? '내' : '강사', '지정가');
+      await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)${sh.pass ? ' — 패스' : ''}`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sh.text}${sh.pass ? '' : '\n\n지정가를 걸었으면 체결된 뒤 [진입함]을 눌러 주세요 (일지에 자동 기록).'}`, sh.pass ? 3 : 4, kb);
       if (sh.CL) z.cl = sh.CL;
       z.near = true; dirty = true;
     }
@@ -549,7 +612,7 @@ async function tick(env) {
         z.st = '진입 검토';
         if (sh.pass) return true;
         const vr = (b.v / pb.v).toFixed(2), br = (Math.abs(b.c - b.o) / Math.abs(pb.c - pb.o)).toFixed(2);
-        await push(env, `🧪 ${zTag(z)} ${z.sd} 자리 #${z.id} 시험 신호 ½R (CPR 근사)`, `${zLine(z)}\n직전 봉을 반대로 덮은 1H 마감 · 몸통 ${br}배 · 거래량 ${vr}배 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n진짜 CPR이 아니라 근사 신호예요. 근거가 아직 22건(2개월)뿐이라 ½R로만.\n\n${sh.text}\n\n${draft(z, mk, sh, '1H 마감 · CPR 근사 시험 신호')}`, 4);
+        await push(env, `🧪 ${zTag(z)} ${z.sd} 자리 #${z.id} 시험 신호 ½R (CPR 근사)`, `${zLine(z)}\n직전 봉을 반대로 덮은 1H 마감 · 몸통 ${br}배 · 거래량 ${vr}배 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n진짜 CPR이 아니라 근사 신호예요. 근거가 아직 22건(2개월)뿐이라 ½R로만.\n\n${sh.text}\n\n${draft(z, mk, sh, '1H 마감 · CPR 근사 시험 신호')}`, 4, await planButtons(env, z, sh, '시험', '1H 마감'));
         z.test = true; return true;
       };
       for (const z of Z) {
@@ -568,7 +631,7 @@ async function tick(env) {
           if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) continue;
           const sh = sheet(z, mk, cfg, Z, 'market', b.c);
           if (sh.pass) { z.st = '진입 검토'; dirty = true; continue; }
-          await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n지정가가 이미 체결됐으면 이 알림은 무시하세요.\n\n${sh.text}\n\n체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저\n\n${draft(z, mk, sh, '1H 마감 확인')}`, 5);
+          await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n지정가가 이미 체결됐으면 이 알림은 무시하세요.\n\n${sh.text}\n\n체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저\n\n${draft(z, mk, sh, '1H 마감 확인')}`, 5, await planButtons(env, z, sh, z.own ? '내' : '강사', '1H 마감'));
           z.st = '진입 검토'; dirty = true;
         } else if (await testSig(z)) dirty = true;
       }
