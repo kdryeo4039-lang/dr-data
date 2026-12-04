@@ -53,7 +53,7 @@ export default {
     }
     return new Response('DR 강사 자리 봇', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   },
-  async scheduled(ev, env, ctx) { ctx.waitUntil(tick(env)); },
+  async scheduled(ev, env, ctx) { ctx.waitUntil(cronRun(env)); },
 };
 
 /* ---------- 텔레그램 ---------- */
@@ -83,6 +83,16 @@ async function push(env, title, text, pri = 4, markup = null) {
   await say(env, `🔔 ${title}\n\n${text}`, null, markup);
   if (env.NTFY_TOPIC) await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ topic: env.NTFY_TOPIC, title, message: new TextDecoder().decode(new TextEncoder().encode(text).slice(0, 3800)), priority: pri }) }).catch(() => {});
+}
+
+/* ---------- 1분 감시 실행 기록: 10분에 한 번 '돌았다' 표시, 오류는 바뀔 때만 저장 (KV 쓰기 하루 한도 1000 안에서) ---------- */
+async function cronRun(env) {
+  const now = Date.now() / 1000; let err = null;
+  try { await tick(env); } catch (e) { err = String((e && (e.stack || e.message)) || e).slice(0, 600); }
+  try {
+    const c = await getJ(env, 'cron', {});
+    if (err ? err !== c.err : !c.t || now - c.t >= 600) { c.t = now; if (err) { c.err = err; c.errT = now; } else c.ok = now; await putJ(env, 'cron', c); }
+  } catch (e) {}
 }
 
 /* ---------- 아침 생존 알림: 매일 cfg.hb시(KST)에 한 번 — 이게 안 오면 봇이 멈춘 것 ---------- */
@@ -129,10 +139,15 @@ async function onMessage(env, m) {
     cfg.ctr = { '½': 'half', '1': 'full', '막기': 'block' }[cmd[1]] || cmd[1]; await putJ(env, 'cfg', cfg);
     return say(env, `날봉 반대 방향 자리: ${{ half: '½R', full: '1R', block: '알림 안 함' }[cfg.ctr]}`);
   }
+  if (/^\/(점검|tick)$/.test(cmd[0])) {    // 1분 감시를 지금 한 번 직접 돌려서 결과·오류를 바로 보여줌
+    try { await tick(env); const st = await getJ(env, 'st', {}); return say(env, `점검 한 번 돌림 ✅ 오류 없음\n마지막 1H 점검: ${st.lastBar ? new Date((st.lastBar + 3600 + 9 * 3600) * 1000).toISOString().slice(5, 16).replace('T', ' ') : '없음'}${st.err ? '\n1H 점검 중 오류: ' + st.err : ''}`); }
+    catch (e) { return say(env, `점검 오류 ❌\n${String((e && (e.stack || e.message)) || e).slice(0, 900)}`); }
+  }
   if (/^\/(상태|status)$/.test(cmd[0])) {
     const st = await getJ(env, 'st', { lastBar: 0 }), now = Date.now() / 1000, kst = t => t ? new Date((t + 9 * 3600) * 1000).toISOString().slice(5, 16).replace('T', ' ') : '없음';
     const late = !st.lastBar || now - (st.lastBar + 3600) > 2 * 3600;
-    return say(env, `마지막 1H 점검: ${kst(st.lastBar && st.lastBar + 3600)} 봉 마감분 (처리 ${kst(st.done)})${late ? '\n⚠ 2시간 넘게 점검이 없어요 — 1분마다 감시(Cron)가 꺼졌거나 매번 오류로 멈추는 중' : ' ✅'}\n마지막 오류: ${st.err || '없음'}\n아침 알림: 매일 ${cfg.hb ?? 8}시`);
+    const cr = await getJ(env, 'cron', {});
+    return say(env, `1분 감시 마지막 기록: ${kst(cr.t)}${cr.ok ? ` (정상 ${kst(cr.ok)})` : ''}${cr.err ? `\n감시 오류 (${kst(cr.errT)}): ${cr.err.slice(0, 300)}` : ''}\n마지막 1H 점검: ${kst(st.lastBar && st.lastBar + 3600)} 봉 마감분 (처리 ${kst(st.done)})${late ? '\n⚠ 2시간 넘게 점검이 없어요 — 1분마다 감시(Cron)가 꺼졌거나 매번 오류로 멈추는 중' : ' ✅'}\n마지막 오류: ${st.err || '없음'}\n아침 알림: 매일 ${cfg.hb ?? 8}시`);
   }
   if (/^\/(아침|hb)$/.test(cmd[0]) && cmd[1] !== undefined && +cmd[1] >= 0 && +cmd[1] <= 23) { cfg.hb = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `아침 생존 알림: 매일 ${cfg.hb}시 (한국 시간)`); }
   if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
@@ -264,6 +279,7 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 /유효 96 — 새 자리 감시 시간(시간)
 /시험 반 · /시험 1 — CPR 근사 시험 신호 크기 (기본 1R)
 /상태 — 봇이 매시간 점검을 제대로 하는지 · 마지막 오류
+/점검 — 감시를 지금 한 번 직접 돌려보기 (오류가 있으면 그대로 보여줌)
 /아침 8 — 매일 아침 생존 알림 시각 (기본 8시, 이 알림이 안 오면 봇이 멈춘 것)
 /일지 — 성적 요약 · 진행 중인 매매 버튼 다시 받기
 /결과 3 1.4 — 일지 3번 결과를 실제 R로 고치기
