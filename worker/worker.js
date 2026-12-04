@@ -25,7 +25,7 @@ export default {
     const u = new URL(req.url);
     if (u.pathname === '/setup') {
       if (!env.WEBHOOK_SECRET || u.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('key가 맞지 않아요', { status: 403 });
-      const r = await tg(env, 'setWebhook', { url: `${u.origin}/tg`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message'] });
+      const r = await tg(env, 'setWebhook', { url: `${u.origin}/tg`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message', 'callback_query'] });
       return new Response('웹훅 연결: ' + JSON.stringify(r), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     }
     if (u.pathname === '/tg' && req.method === 'POST') {
@@ -33,6 +33,7 @@ export default {
       const up = await req.json().catch(() => null);
       const m = up && up.message;
       if (m) await onMessage(env, m).catch(e => say(env, '오류: ' + e.message, m.chat.id));
+      if (up && up.callback_query) await onButton(env, up.callback_query).catch(() => {});
       return new Response('ok');
     }
     if (u.pathname === '/zones') {   // 사이트 차트용: 등록된 자리 목록 (SITE_KEY 필요, 유료 자리라 키 없으면 안 줌)
@@ -54,9 +55,20 @@ async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.TG_TOKEN}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return r.json().catch(() => ({}));
 }
-async function say(env, text, chat) {
+async function say(env, text, chat, markup) {
   const id = chat || env.TG_CHAT;
-  if (id) await tg(env, 'sendMessage', { chat_id: id, text: text.slice(0, 4000), disable_web_page_preview: true });
+  if (id) await tg(env, 'sendMessage', { chat_id: id, text: text.slice(0, 4000), disable_web_page_preview: true, ...(markup ? { reply_markup: markup } : {}) });
+}
+// [❌ #3 삭제] 버튼: 잘못 읽은 자리를 바로 지움
+async function onButton(env, q) {
+  const chat = String(q.message && q.message.chat && q.message.chat.id);
+  if (!env.TG_CHAT || chat !== String(env.TG_CHAT)) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: '등록된 채팅이 아니에요' });
+  const m = /^del:(\d+)$/.exec(q.data || '');
+  if (!m) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
+  const id = +m[1], Z = await getJ(env, 'zones', []), z = Z.find(x => x.id === id);
+  if (z) await putJ(env, 'zones', Z.filter(x => x.id !== id));
+  await tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: z ? `#${id} 지웠어요` : `#${id}는 이미 없어요` });
+  if (z) await say(env, `🗑 #${id} ${z.sd} ${fmt(z.lo)}${z.hi !== z.lo ? '~' + fmt(z.hi) : ''} 지웠어요. 남은 자리 ${Z.length - 1}개`);
 }
 async function push(env, title, text, pri = 4) {
   await say(env, `🔔 ${title}\n\n${text}`);
@@ -123,8 +135,9 @@ async function register(env, cfg, found, src) {
   const mk = await market(cfg.c);
   const lines = [`[${src === '내 자리' ? '내 자리' : '강사 자리'} 등록] ${src} · ${added.length}개 새로 등록 (전체 ${Z.length}개)`, `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name} → ${mk.allow.join('·') || '쉼'}`, ''];
   for (const z of added) lines.push(zLine(z), sheet(z, mk, cfg, Z, 'limit').text, '');
-  lines.push('틀린 자리는 /삭제 번호, 빠진 자리는 /추가 숏 64500 65500');
-  return say(env, lines.join('\n'));
+  lines.push(added.length ? '강사 말과 다르게 읽은 자리(경고·지난 결과·목표가 등)는 아래 ❌ 버튼으로 지우세요. 빠진 자리는 /추가 숏 64500 65500' : '새로 등록된 자리는 없어요 (이미 있는 자리는 유효 시간만 늘렸어요).');
+  const kb = added.map(z => [{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]);
+  return say(env, lines.join('\n'), null, kb.length ? { inline_keyboard: kb } : null);
 }
 const zTag = z => z.own ? '[내]' : '[강사]';
 const zLine = z => `${zTag(z)} #${z.id} ${z.sd} ${fmt(z.lo)}${z.hi !== z.lo ? '~' + fmt(z.hi) : ''}${z.st === 'new' ? '' : ' (' + z.st + ')'} — ${z.txt}`;
@@ -166,7 +179,7 @@ function parseZones(raw, px) {
       if (mid < px * 0.88 || mid > px * 1.12) continue;
       if (sd === '롱' && lo > px * 1.002) continue;
       if (sd === '숏' && hi < px * 0.998) continue;
-      out.push({ sd, lo, hi, txt: line.slice(0, 60) });
+      out.push({ sd, lo, hi, txt: line.slice(0, 120) });
     }
   }
   // 같은 방향 겹치는 자리는 합침
