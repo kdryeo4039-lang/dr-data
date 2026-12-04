@@ -1322,7 +1322,8 @@ function planZone(z,sd,H1,X,TL,H4,inv){
   if(T[0]){const need=(T[0].p+rrMin*SL)/(1+rrMin);if((need-near)*d<0){E=need;deep=true}}
   const pass=(E-far)*d<0,risk=Math.abs(E-SL);
   const ok=T.filter(x=>(x.p-E)*d>=risk),t1=ok[0],t2=t1&&ok.find(x=>Math.abs(x.p-t1.p)/t1.p>.002&&(x.p-t1.p)*d>0);
-  const tg=t1?t1.p:E+d*rrMin*risk,tg2=t2?t2.p:E+d*Math.max(2*risk,Math.abs(tg-E)*1.3),tgN=t1?t1.n:`${rrMin}R`,tg2N=t2?t2.n:'2R';
+  // 익절 = 2R 절반 → 본절 → 4R (백테스트 12/5: 반대 자리·1.5R/2R은 우위를 거의 다 깎음). 반대 자리는 참고로만
+  const tg=E+d*2*risk,tg2=E+d*4*risk,tgN=t1&&(t1.p-tg)*d<0?`2R (가는 길에 ${t1.n} ${fmtP(t1.p)})`:'2R',tg2N='4R';
   const R=p=>(Math.abs(p-E)-f*(E+p))/(risk+f*(E+SL)),net=R(tg),net2=R(tg2);
   const rows=checkRows({E,SL,TP:tg,dir:d,net,risk:num(cv.risk)||RU.risk},X);
   return{...base,E,SL,CL,why:S0.why,deep,pass,passWhy:pass?`손익비 부족 — 이 손절로는 자리 끝 ${fmtP(far)}에서 들어가도 ${rrMin}R이 안 나와요`:'',tg,tg2,tgN,tg2N,net,net2,rr:Math.abs(tg-E)/risk,rows};

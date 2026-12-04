@@ -466,8 +466,8 @@ function sheet(z, mk, cfg, Z, mode, entryPx, opt = {}) {
   const fe = mode === 'limit' ? FM : FT, lossU = (E - SL) * d + fe * E + FT * SL;
   if (!((E - SL) * d > 0) || !(lossU > 0)) return { pass: true, text: `(손절 ${f(SL)}이 진입가 ${f(E)}의 잘못된 쪽이에요 — 이미 구조가 깨진 자리일 수 있어요. 패스)` };
   const risk = Math.abs(E - SL);
-  const okOpp = opp.filter(p => (p - E) * d >= 1.5 * risk);
-  const tp1 = okOpp[0] || E + d * 1.5 * risk, tp2 = okOpp[1] || E + d * Math.max(2 * risk, Math.abs(tp1 - E) * 1.3);
+  // 익절 = 2R에서 절반 → 본절 → 4R (백테스트 12/5: 강사 자리 22건 기준 건당 +0.49R. 예전 '반대 자리·1.5R/2R'은 +0.02R로 우위를 다 깎았음)
+  const tp1 = E + d * 2 * risk, tp2 = E + d * 4 * risk, oppIn = opp.filter(p => (p - E) * d > 0 && (p - tp2) * d < 0)[0];
   const Q = R1 / lossU, cts = Math.floor(Q / mk.qm), notional = cts * mk.qm * E, stopPct = risk / E * 100, mmr = mk.mmr || 0.005;
   if (cts < 1) return { pass: true, text: `(1R ${R1.toFixed(2)} USDT로는 1계약도 안 돼요 — 손절이 너무 넓거나 1R이 너무 작아요)` };
   const minLev = notional / cfg.seed, lev = Math.min(mk.levMax, Math.max(Math.ceil(minLev), Math.min(10, Math.floor(1 / (2 * risk / E + mmr))), 1));
@@ -481,7 +481,7 @@ function sheet(z, mk, cfg, Z, mode, entryPx, opt = {}) {
     `진입 ${f(E)}${deep ? ' (손익비 맞추려고 자리 안쪽으로)' : ''}`,
     `판단 손절: 1H 종가가 ${f(CL)} ${d > 0 ? '아래' : '위'}에서 마감하면 정리 (${clG.toFixed(1)}R) — ${st.why}`,
     `하드 손절 ${f(SL)} (${stopPct.toFixed(2)}%, 꼬리 대비) — 거래소에 걸어 둘 주문`,
-    `1차 익절 ${f(tp1)} (${r1.toFixed(1)}R)${okOpp[0] ? ' 반대편 강사 자리' : ''} · 완익 ${f(tp2)} (${r2.toFixed(1)}R)`,
+    `1차 익절 ${f(tp1)} (${r1.toFixed(1)}R) 절반 · 완익 ${f(tp2)} (${r2.toFixed(1)}R)${oppIn ? ` — 참고: 가는 길에 반대 강사 자리 ${f(oppIn)} (${(Math.abs(oppIn - E) / risk).toFixed(1)}R)` : ''}`,
     `1R ${R1.toFixed(2)} USDT · ${cts}계약 · ${lev}x 격리 · 증거금 ${margin.toFixed(2)} (시드의 ${(margin / cfg.seed * 100).toFixed(1)}%)`,
     `① ${mode === 'limit' ? '지정가' : '시장가'} ${buy} ${f(E)} × ${cts}계약 (= ${(cts * mk.qm).toFixed(4)} ${mk.c.split('_')[0]} · 약 ${(cts * mk.qm * E).toFixed(0)} USDT)`,
     `② 하드 손절: 조건부 시장가 ${sell} · 트리거 ${f(SL)} · 감소 전용`,
