@@ -1261,24 +1261,47 @@ function targetLevels(sd,X,H1){
   if(X===AR)getDraw().forEach(d=>{if(d.type==='h')L.push({p:d.price,n:'내 수평선'})});
   return L.filter(x=>isFinite(x.p));
 }
-/* 자리 계획: 진입 = 자리 가운데, 판단 손절 = 1H가 자리 밖 마감, 실제 손절 = 자리 끝 + 0.15% 꼬리 여유, 익절 = 1R 이상 떨어진 첫 반대쪽 근거 */
+/* 손절 = 그림이 틀리는 곳 (봇과 같은 규칙, 2026-12 백테스트로 바꿈)
+   ① 강사가 적은 무효화선 → ② 자리 너머 가장 가까운 4H 스윙(마감된 봉, 좌우 2봉, 5% 안)
+   판단 손절(CL) = 그 선 너머 1H 마감 · 실제 손절(SL) = 그 선에서 1% 더 바깥(거래소 주문, 수량 기준) */
+function structStop(long,z,H4,inv){
+  const d=long?1:-1,far=long?z.bot:z.top;
+  if(inv&&(far-inv)*d>0&&Math.abs(far-inv)/far<=.06)return{cl:inv,sl:inv*(1-d*.01),why:'강사가 적은 무효화선'};
+  const B=(H4||[]).slice(-62,-1),k=2;let best=null;
+  for(let m=B.length-1-k;m>=k;m--){const p=long?B[m].low:B[m].high;let piv=true;
+    for(let q=-k;q<=k&&piv;q++)if(q&&(long?B[m+q].low<p:B[m+q].high>p))piv=false;
+    if(!piv||(far-p)*d<=0||Math.abs(far-p)/far>.05)continue;
+    if(best===null||(p-best)*d>0)best=p}
+  return best===null?null:{cl:best*(1-d*.002),sl:best*(1-d*.01),why:`4H 스윙 ${fmtP(best)} 너머`};
+}
+function h4Cached(){const h=obCache[S.source+S.contract+'4h'];return h?h.b:null}
+/* 자리 계획: 진입 = 자리 앞쪽 끝(손익비가 안 나오면 자리 안쪽으로), 손절 = 구조 기준, 익절 = 손절폭 이상 떨어진 첫 반대쪽 근거 · 진입 판단은 1H 마감 확인 */
 function planFor(sd,H1,X=AR){
   const Z=(X.zones||[]).filter(z=>z.side===sd&&z.g!=='참고');if(!Z.length||!H1||H1.length<3)return null;
-  const z=Z[0],long=sd==='롱',E=z.mid;
-  let atr=0;{const r=H1.slice(-16,-1);   // 진행 중인 마지막 봉은 빼고 (변동폭이 덜 찬 봉이 ATR을 줄이지 않게)
-for(let i=1;i<r.length;i++)atr+=Math.max(r[i].high-r[i].low,Math.abs(r[i].high-r[i-1].close),Math.abs(r[i].low-r[i-1].close));atr/=Math.max(1,r.length-1)}
-  const buf=Math.max(z.mid*.0015,atr*.5),SL=long?z.bot-buf:z.top+buf,risk=Math.abs(E-SL);
-  const T=targetLevels(sd,X,H1).filter(x=>long?x.p>=E+risk:x.p<=E-risk).sort((a,b)=>long?a.p-b.p:b.p-a.p);
-  const t1=T[0],t2=t1&&T.find(x=>Math.abs(x.p-t1.p)/t1.p>.002&&(long?x.p>t1.p:x.p<t1.p)),tg=t1&&t1.p,tg2=t2&&t2.p,tgN=t1&&t1.n,tg2N=t2&&t2.n;
-  const cv=store.get('calc',{}),f=(num(cv.ft??cv.fee)||0)/100,net=tg?(Math.abs(tg-E)-f*(E+tg))/(risk+f*(E+SL)):NaN;
-  const rows=checkRows({E,SL,TP:tg||NaN,dir:long?1:-1,net,risk:num(cv.risk)||RU.risk},X);
-  const net2=tg2?(Math.abs(tg2-E)-f*(E+tg2))/(risk+f*(E+SL)):NaN;
-  return{sd,z,E,SL,atr,tg,tg2,tgN,tg2N,net2,rr:tg?Math.abs(tg-E)/risk:NaN,net,rows,st:spotStatus(z,long,H1)};
+  return planZone(Z[0],sd,H1,X,targetLevels(sd,X,H1),X.H4||h4Cached());
 }
-function spotStatus(z,long,B){
-  const L=B[B.length-1].close,pc=B[B.length-2];
-  const touched=long?pc.low<=z.top:pc.high>=z.bot,broke=long?pc.close<z.bot:pc.close>z.top;
-  if(touched&&broke)return{k:'bad',t:'자리 깨짐 — 직전 1H가 자리 밖에서 마감'};
+function planZone(z,sd,H1,X,TL,H4,inv){
+  const long=sd==='롱',d=long?1:-1,near=long?z.top:z.bot,far=long?z.bot:z.top;
+  const S0=structStop(long,z,H4,inv),cv=store.get('calc',{}),f=(num(cv.ft??cv.fee)||0)/100,rrMin=RU.rr||1.5;
+  const base={sd,z,st:spotStatus(z,long,H1,S0&&S0.cl),rows:[],net:NaN,net2:NaN,rr:NaN};
+  if(!S0)return{...base,pass:true,why:H4?'손절 근거 없음 — 자리 너머 5% 안에 4H 스윙이 없어요':'4H 봉 불러오는 중',E:near,SL:NaN,CL:NaN};
+  const SL=S0.sl,CL=S0.cl,T=TL.filter(x=>(x.p-near)*d>0).sort((a,b)=>(a.p-b.p)*d);
+  let E=near,deep=false;
+  if(T[0]){const need=(T[0].p+rrMin*SL)/(1+rrMin);if((need-near)*d<0){E=need;deep=true}}
+  const pass=(E-far)*d<0,risk=Math.abs(E-SL);
+  const ok=T.filter(x=>(x.p-E)*d>=risk),t1=ok[0],t2=t1&&ok.find(x=>Math.abs(x.p-t1.p)/t1.p>.002&&(x.p-t1.p)*d>0);
+  const tg=t1?t1.p:E+d*rrMin*risk,tg2=t2?t2.p:E+d*Math.max(2*risk,Math.abs(tg-E)*1.3),tgN=t1?t1.n:`${rrMin}R`,tg2N=t2?t2.n:'2R';
+  const R=p=>(Math.abs(p-E)-f*(E+p))/(risk+f*(E+SL)),net=R(tg),net2=R(tg2);
+  const rows=checkRows({E,SL,TP:tg,dir:d,net,risk:num(cv.risk)||RU.risk},X);
+  return{...base,E,SL,CL,why:S0.why,deep,pass,passWhy:pass?`손익비 부족 — 이 손절로는 자리 끝 ${fmtP(far)}에서 들어가도 ${rrMin}R이 안 나와요`:'',tg,tg2,tgN,tg2N,net,net2,rr:Math.abs(tg-E)/risk,rows};
+}
+function planLines(pl){if(pl.pass)return`<li class="bad">${esc(pl.passWhy||pl.why)}</li>`;
+  return`<li>진입 ${fmtP(pl.E)}${pl.deep?' (손익비 맞추려고 자리 안쪽)':''} · 1H 마감 확인 후</li><li>판단 손절: 1H가 ${fmtP(pl.CL)} ${pl.sd==='롱'?'아래':'위'}에서 마감 — ${esc(pl.why)}</li><li>실제 손절 ${fmtP(pl.SL)} (손절폭 ${(Math.abs(pl.E-pl.SL)/pl.E*100).toFixed(2)}% · 판단 손절선에서 1% 바깥, 거래소에 걸 주문)</li>`}
+function spotStatus(z,long,B,cl){
+  const L=B[B.length-1].close,pc=B[B.length-2],lv=cl||(long?z.bot:z.top);
+  const touched=long?pc.low<=z.top:pc.high>=z.bot,broke=long?pc.close<lv:pc.close>lv,inZ=long?pc.close>=z.bot:pc.close<=z.top;
+  if(touched&&broke)return{k:'bad',t:`틀림 — 직전 1H가 판단 손절선 ${fmtP(lv)} 너머에서 마감`};
+  if(touched&&!inZ)return{k:'now',t:'자리를 찔렀지만 아직 안 틀림 — 다음 1H 마감 보기'};
   if(touched)return{k:'ok',t:'1H 마감 확인 — 꼬리는 찔러도 몸통은 자리에서 마감'};
   if(L>=z.bot&&L<=z.top)return{k:'now',t:'자리 도착 — 이번 1H 마감까지 기다리기'};
   const d=long?(L/z.top-1)*100:(z.bot/L-1)*100;
@@ -1293,11 +1316,11 @@ function renderSpot(){try{renderCall()}catch(e){}
   const vLine=sd=>{if(!ctx)return'<div class="spv mut">날봉·4H 확인 중…</div>';const v=verdict(sd,ctx,P.find(x=>x.sd===sd));
     return`<div class="spv ${v.k}">${ic[v.k]} <b>${esc(v.t)}</b><br><small class="mut">날봉 ${esc(v.day)} · 4H ${esc(v.h4)}</small></div>`};
   if(!P.length){el.innerHTML=(ctx?['롱','숏'].map(vLine).join(''):'')+'<p style="margin:6px 0 0"><b>A·B급 자리가 없어요 → 오늘은 쉼</b></p><p class="mut" style="font-size:13px;margin:4px 0 0">규칙 문서: 자리가 없으면 차트를 닫는다.'+(AC.ob&&AC.box?'':' DR OB와 날봉 박스를 켜야 자리가 제대로 잡혀요.')+'</p>';return}
-  el.innerHTML=(S.interval!=='1h'?'<p class="mut" style="font-size:12.5px;margin:0 0 6px">피보는 지금 차트('+esc(S.interval)+') 기준이에요. 강의대로면 1시간봉에서 보세요.</p>':'')+P.map(pl=>{
+  el.innerHTML='<p class="mut" style="font-size:12.5px;margin:0 0 6px">자동 자리는 참고용이에요 — 2026-12 백테스트에서 아무 데나 옮긴 가짜 자리와 성적이 같았어요. 진입 근거는 강사 자리·내 자리로.</p>'+(S.interval!=='1h'?'<p class="mut" style="font-size:12.5px;margin:0 0 6px">피보는 지금 차트('+esc(S.interval)+') 기준이에요. 강의대로면 1시간봉에서 보세요.</p>':'')+P.map(pl=>{
     const z=pl.z,ok=pl.net>=RU.rr;
     return`<div class="sp"><div class="row sb"><b class="${pl.sd==='롱'?'up':'dn'}">${pl.sd} ${z.g}급 ${fmtP(z.bot)}${z.top!==z.bot?'~'+fmtP(z.top):''}</b><span class="stt k${pl.st.k}">${esc(pl.st.t.split(' — ')[0])}</span></div>${vLine(pl.sd)}
     <small class="mut">${esc(z.parts.join(' · '))}</small>
-    <ul><li>${esc(pl.st.t)}</li><li>진입 ${fmtP(pl.E)} 근처 · 판단 손절: 1H가 ${fmtP(pl.sd==='롱'?z.bot:z.top)} ${pl.sd==='롱'?'아래':'위'}에서 마감</li><li>실제 손절 ${fmtP(pl.SL)} (손절폭 ${(Math.abs(pl.E-pl.SL)/pl.E*100).toFixed(2)}% · 꼬리 여유 = 1H 평균 변동폭의 절반)</li><li>1차 익절 ${pl.tg?fmtP(pl.tg)+' ('+esc(pl.tgN)+')':'없음'} ${isFinite(pl.net)?`<b class="${ok?'ok':'bad'}">수수료 반영 ${pl.net.toFixed(2)}R</b>${ok?'':` (기준 ${RU.rr} 미달)`}`:''}${pl.tg2?`<br>2차 익절 ${fmtP(pl.tg2)} (${esc(pl.tg2N)}) · ${pl.net2.toFixed(2)}R — 1차에서 절반 익절 후 본절`:''}</li></ul>
+    <ul><li>${esc(pl.st.t)}</li>${planLines(pl)}<li>1차 익절 ${pl.tg?fmtP(pl.tg)+' ('+esc(pl.tgN)+')':'없음'} ${isFinite(pl.net)?`<b class="${ok?'ok':'bad'}">수수료 반영 ${pl.net.toFixed(2)}R</b>${ok?'':` (기준 ${RU.rr} 미달)`}`:''}${pl.tg2?`<br>2차 익절 ${fmtP(pl.tg2)} (${esc(pl.tg2N)}) · ${pl.net2.toFixed(2)}R — 1차에서 절반 익절 후 본절`:''}</li></ul>
     ${(()=>{const R=pl.rows,okN=R.filter(x=>x.st===1).length,bad=R.filter(x=>x.st===0);return`<div class="spck"><b class="${bad.length?'bad':'ok'}">체크 ${okN}/${R.length} 통과</b>${bad.length?'<ul>'+bad.map(x=>`<li><span class="bad">걸림</span> ${esc(x.txt)} <small class="mut">${esc(x.why)}</small></li>`).join('')+'</ul>':' — 남은 건 직접 판단 3개뿐'}</div>`})()}
     <button class="btn sm" data-plan="${pl.sd}">계산기에 넣기</button></div>`}).join('');
 }
@@ -1446,9 +1469,10 @@ async function runAuto(){
   }
   // 들어갈 자리 계획 (가장 가까운 A·B급 롱/숏) + 1H 마감 확인
   let H1=S.bars;if(S.interval!=='1h'){try{H1=await obBars('1h')}catch(e){}}
+  try{AR.H4=await obBars('4h')}catch(e){AR.H4=null}
   if(g!==autoGen)return;
   AR.plans=['롱','숏'].map(sd=>planFor(sd,H1)).filter(Boolean);
-  AR.plans.forEach(pl=>{
+  AR.plans.forEach(pl=>{if(pl.pass||!isFinite(pl.SL))return;
     it.push({pl:1,k:'seg',t0:Math.min(AR.fib.tB,B[Math.max(0,B.length-80)].time),t1:null,p:pl.SL,c:'#ff6b6b',w:1.5,dash:[5,3],label:`${pl.sd} 실제 손절 ${fmtP(pl.SL)}`});
     if(pl.tg)it.push({pl:1,k:'seg',t0:Math.min(AR.fib.tB,B[Math.max(0,B.length-80)].time),t1:null,p:pl.tg,c:'#2fbf71',w:1.5,dash:[5,3],label:`${pl.sd} 익절 후보 ${fmtP(pl.tg)} · ${pl.rr.toFixed(1)}R`});
     const key=pl.sd+pl.z.mid.toFixed(2),prev=(AR.spotPrev||{})[key];
@@ -2043,8 +2067,9 @@ function verdict(sd,ctx,plan){
   let k,t;
   if(!dayOk){k='no';t=D.rest?'쉼 — 날봉이 쉬는 구간':`패스 — 날봉은 ${D.allow[0]||'—'} 방향`}
   else if(!plan){k='wait';t='대기 — 1H에 A·B급 자리가 아직 없음'}
+  else if(plan.pass){k='no';t='패스 — '+(plan.passWhy||plan.why)}
   else if(isFinite(plan.net)&&plan.net<RU.rr){k='no';t=`패스 — 손익비 ${plan.net.toFixed(2)}R (기준 ${RU.rr} 미달)`}
-  else if(plan.st.k==='bad'){k='no';t='패스 — 자리가 깨짐 (1H가 자리 밖에서 마감)'}
+  else if(plan.st.k==='bad'){k='no';t='패스 — 틀림 (1H가 판단 손절선 너머에서 마감)'}
   else{const st=plan.st.t.split(' — ')[0];k=plan.st.k==='ok'?'go':'wait';t=`${k==='go'?'진입 검토':plan.st.k==='now'?'도착 · 1H 마감 대기':'자리 대기'} — ${plan.z.g}급 ${fmtP(plan.z.bot)}${plan.z.top!==plan.z.bot?'~'+fmtP(plan.z.top):''} · ${st} · ${H.size}`}
   return{sd,k,t,ctr,day:ctr?'△ 반대 단타 — '+D.txt:dayOk?'○ '+D.txt:'✕ '+D.txt,h4:H.t+' → '+H.size,h4cls:H.cls,h1:plan?`${plan.z.g}급 ${plan.st.t.split(' — ')[0]}`:'자리 없음'}}
 function verdictHTML(vs){const ic={go:'✅',wait:'⏳',no:'⛔'};
@@ -2081,7 +2106,7 @@ async function runAnalysis(){
     const ob4=tag(detectOB(H4),'4h'),ob1=tag(detectOB(H1),'1h'),ob15=tag(detectOB(M15),'15m'),all=ob15.concat(ob1,ob4),conf=[];
     for(let a=0;a<all.length;a++)for(let b=a+1;b<all.length;b++){const x=all[a],y=all[b];if(x.tf===y.tf||x.d!==y.d)continue;const t=Math.min(x.top,y.top),bt=Math.max(x.bot,y.bot);if(t>bt)conf.push({top:t,bot:bt,tf:'컨플',d:x.d})}
     const F=autoFib(H1,AC.W,AC.L),last=H1[H1.length-1].close;
-    const X={fib:F,box:{bx,rg},ob:all.concat(conf),last,zones:[]};
+    const X={fib:F,box:{bx,rg},ob:all.concat(conf),last,zones:[],H4};
     X.zones=F?gradeZones(X):[];
     const plans=F?['롱','숏'].map(sd=>planFor(sd,H1,X)).filter(Boolean):[];
     // 결론
@@ -2128,10 +2153,10 @@ async function runAnalysis(){
     // 3 1H 차트
     const zIt=[],zt0=H1[Math.max(0,H1.length-80)].time;
     X.zones.forEach(z=>{const th=Math.max(z.top-z.bot,z.mid*AC.tol/300),A=z.g==='A',Bg=z.g==='B';zIt.push({k:'box',t0:zt0,t1:null,top:z.mid+th/2,bot:z.mid-th/2,fill:A?'rgba(240,180,41,.32)':Bg?'rgba(240,180,41,.18)':'rgba(255,255,255,.08)',stroke:A||Bg?'#f0b429':'rgba(255,255,255,.35)',label:A||Bg?`${z.g}급 ${z.side} 자리`:'클러스터(참고)',lc:A||Bg?'#f0b429':'#8b94a5'})});
-    plans.forEach(p=>{zIt.push({k:'seg',t0:zt0,t1:null,p:p.SL,c:'#ff6b6b',w:1.5,dash:[5,3],label:`${p.sd} 손절 ${fmtP(p.SL)}`});if(p.tg)zIt.push({k:'seg',t0:zt0,t1:null,p:p.tg,c:'#2fbf71',w:1.5,dash:[5,3],label:`${p.sd} 1차 익절 ${fmtP(p.tg)}`})});
+    plans.filter(p=>!p.pass&&isFinite(p.SL)).forEach(p=>{zIt.push({k:'seg',t0:zt0,t1:null,p:p.SL,c:'#ff6b6b',w:1.5,dash:[5,3],label:`${p.sd} 손절 ${fmtP(p.SL)}`});if(p.tg)zIt.push({k:'seg',t0:zt0,t1:null,p:p.tg,c:'#2fbf71',w:1.5,dash:[5,3],label:`${p.sd} 1차 익절 ${fmtP(p.tg)}`})});
     anPaint('an1',H1,zIt,[],200);
     $('#an1t').innerHTML=(plans.length?plans.map(p=>`<div class="sp"><div class="row sb"><b class="${p.sd==='롱'?'up':'dn'}">${p.sd} ${p.z.g}급 ${sp(p.z)}</b><span class="stt k${p.st.k}">${esc(p.st.t.split(' — ')[0])}</span></div><small class="mut">${esc(p.z.parts.join(' · '))}</small>
-      <ul><li>${allow.includes(p.sd)?`날봉과 맞는 방향 · ${size(p.sd)}`:'<span class="bad">날봉 방향과 반대 — 패스</span>'}</li><li>진입 ${fmtP(p.E)} · 판단 손절 1H가 ${fmtP(p.sd==='롱'?p.z.bot:p.z.top)} ${p.sd==='롱'?'아래':'위'} 마감 · 실제 손절 ${fmtP(p.SL)}</li><li>1차 익절 ${p.tg?fmtP(p.tg)+' ('+esc(p.tgN)+')':'없음'}${isFinite(p.net)?` · 수수료 반영 <b class="${p.net>=RU.rr?'ok':'bad'}">${p.net.toFixed(2)}R</b>`:''}${p.tg2?` · 2차 ${fmtP(p.tg2)} (${p.net2.toFixed(2)}R)`:''}</li></ul>
+      <ul><li>${allow.includes(p.sd)?`날봉과 맞는 방향 · ${size(p.sd)}`:'<span class="bad">날봉 방향과 반대 — 패스</span>'}</li>${planLines(p)}<li>1차 익절 ${p.tg?fmtP(p.tg)+' ('+esc(p.tgN)+')':'없음'}${isFinite(p.net)?` · 수수료 반영 <b class="${p.net>=RU.rr?'ok':'bad'}">${p.net.toFixed(2)}R</b>`:''}${p.tg2?` · 2차 ${fmtP(p.tg2)} (${p.net2.toFixed(2)}R)`:''}</li></ul>
       <button class="btn sm" data-anplan="${p.sd}">이 자리로 계산기 열기</button></div>`).join(''):'<div class="vd">A·B급 자리 없음 → 쉼</div>')+
       `<ul class="mut" style="font-size:13px"><li>피보: ${F?`${F.down?'하락':'상승'} 추세, 대·소·소소파동 · 클러스터 ${F.clusters.length}개`:'—'}</li><li>OB: 15M ${ob15.length} · 1H ${ob1.length} · 4H ${ob4.length} · 같은 방향 컨플루언스 ${conf.length}</li></ul>`;
   }catch(e){if(g!==AN.g)return;$('#anSum').innerHTML=`<p class="bad">${esc(e instanceof TypeError?'Gate.io에 연결하지 못했어요. 파일을 크롬으로 직접 열었는지 확인하세요.':e.message)}</p>`}
@@ -2379,7 +2404,14 @@ function buildInst(){instItems=[];if(!IZ||!S.bars||!S.bars.length||IZ.c!==S.cont
 function renderInst(){const c=instCfg(),box=$('#izList');if(!box)return;
   $('#izSum').textContent=!c.key?'(연결 안 됨)':IZ.err?'· '+IZ.err:`· ${IZ.list.length}개 · ${IZ.c||''}`;
   box.innerHTML=!c.key?'<div class="mut">봇 주소와 사이트 키를 넣고 연결을 누르세요.</div>':IZ.err?`<div class="mut">연결 실패: ${IZ.err}</div>`:
-    IZ.list.length?IZ.list.map(z=>`<div>${z.own?'[내]':'[강사]'} #${z.id} <b style="color:${z.sd==='롱'?'#2fbf71':'#ff6b6b'}">${z.sd}</b> ${fmtP(z.lo)}${z.hi!==z.lo?'~'+fmtP(z.hi):''} <span class="mut">${(z.txt||'').replace(/[<>&]/g,'')}</span></div>`).join(''):'<div class="mut">등록된 자리가 없어요.</div>'}
+    IZ.list.length?IZ.list.map(z=>`<div style="margin-bottom:6px">${z.own?'[내]':'[강사]'} #${z.id} <b style="color:${z.sd==='롱'?'#2fbf71':'#ff6b6b'}">${z.sd}</b> ${fmtP(z.lo)}${z.hi!==z.lo?'~'+fmtP(z.hi):''} <span class="mut">${(z.txt||'').replace(/[<>&]/g,'')}</span>${instPlanHTML(z)}</div>`).join(''):'<div class="mut">등록된 자리가 없어요.</div>'}
+function instPlan(z){if(IZ.c!==S.contract||!S.bars||S.bars.length<3)return null;const H4=h4Cached();if(!H4){obBars('4h').then(()=>renderInst()).catch(()=>{});return null}
+  const zz={bot:z.lo,top:z.hi,mid:(z.lo+z.hi)/2,side:z.sd,g:z.own?'내':'강사',parts:[]};
+  const TL=IZ.list.filter(o=>o.sd!==z.sd&&o.id!==z.id).map(o=>({p:z.sd==='롱'?o.lo:o.hi,n:`${o.own?'[내]':'[강사]'} #${o.id} ${o.sd} 자리`}));
+  let H1=S.interval==='1h'?S.bars:(obCache[S.source+S.contract+'1h']||{}).b;if(!H1){obBars('1h').then(()=>renderInst()).catch(()=>{});return null}
+  return planZone(zz,z.sd,H1,{},TL,H4,z.inv)}
+function instPlanHTML(z){const p=instPlan(z);if(!p)return'';
+  return`<ul style="margin:2px 0 0;font-size:12.5px">${planLines(p)}${p.pass?'':`<li>1차 익절 ${fmtP(p.tg)} (${esc(p.tgN)}, ${p.net.toFixed(2)}R) · 2차 ${fmtP(p.tg2)} (${p.net2.toFixed(2)}R) — 1차에서 절반 후 본절</li><li class="mut">${esc(p.st.t)}</li>`}</ul>`}
 async function loadInst(){const c=instCfg();
   if(!c.key){IZ.list=[];IZ.err='';renderInst();paintOverlay();return}
   try{const r=await fetch(c.url.replace(/\/+$/,'')+'/zones',{headers:{'X-Key':c.key},cache:'no-store'});
