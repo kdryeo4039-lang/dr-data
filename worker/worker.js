@@ -135,6 +135,22 @@ async function onMessage(env, m) {
     const mk = await market(cfg.c);
     return say(env, `${zLine(z)}\n무효화선 ${fmt(v)}로 바꿨어요.\n\n${sheet(z, mk, cfg, Z, 'limit').text}`);
   }
+  if (/^\/(녹색선|green)$/.test(cmd[0])) {   // /녹색선 → 값 보기 · /녹색선 숏 (1H·4H 둘 다) · /녹색선 숏 1H
+    const mk = await market(cfg.c), L = mk.last;
+    const sd = /롱|long/.test(cmd[1] || '') ? '롱' : /숏|short/.test(cmd[1] || '') ? '숏' : null;
+    const tfs = cmd[2] ? [cmd[2].toUpperCase()].filter(t => t === '1H' || t === '4H') : ['1H', '4H'];
+    if (!tfs.length) return say(env, '형식: /녹색선 숏 1H (또는 4H)');
+    const view = ['1H', '4H', '날봉'].map(t => `${t} SAFE 녹색선 ${fmt(mk.safe[t])} (현재가보다 ${((mk.safe[t] / L - 1) * 100).toFixed(2)}%)`).join('\n');
+    if (!sd) return say(env, `현재가 ${fmt(L)}\n${view}\n\n자리로 넣기: /녹색선 숏 (가격 위 선 = 저항) · /녹색선 롱 (가격 아래 선 = 지지) · /녹색선 숏 1H`);
+    const add = [], skip = [];
+    for (const t of tfs) {
+      const v = mk.safe[t], ok = sd === '숏' ? v > L : v < L;
+      if (!ok || Math.abs(v / L - 1) > 0.12) { skip.push(`${t} ${fmt(v)}`); continue; }
+      const [lo, hi] = lineBand(v); add.push({ sd, lo, hi, ln: t, txt: `${t} SAFE 녹색선 (강사: ${sd === '숏' ? '반등이 막힐 숏 자리, 넘으면 전환 신호' : '지지 전환 자리'})` });
+    }
+    if (!add.length) return say(env, `${view}\n\n${sd} 자리로 넣을 선이 없어요 (${sd === '숏' ? '현재가 위' : '현재가 아래'}에 있는 선만 넣어요): ${skip.join(' · ')}`);
+    return register(env, cfg, add, '녹색선', skip.length ? [`빠진 선 (방향이 안 맞거나 12% 넘게 멂): ${skip.join(' · ')}`] : []);
+  }
   if (/^\/(기록|log)$/.test(cmd[0])) {   // /기록 3 — 3번 자리 공부방용 기록 초안 (지정가 기준)
     const z = Z.find(x => x.id === +cmd[1]);
     if (!z) return say(env, '형식: /기록 3 (자리 번호는 /자리 로 확인)');
@@ -155,6 +171,20 @@ async function onMessage(env, m) {
   else if (ai) note.push(`🤖 AI가 글을 읽었어요 (${ai.model.split('/').pop()}).`);
   if (!ai) note.push(env.AI ? '⚠ AI 해석이 실패해서 단어 규칙으로 읽었어요. 꼭 확인하세요.' : '단어 규칙으로 읽었어요 (AI 연결 전).');
   if (ai && ai.named.length) note.push('가격 없이 이름만 있는 자리: ' + ai.named.map(n => `${n.side} ${n.name}`).join(' · '));
+  // 이름만 있는 「1H·4H SAFE 녹색선」은 봇이 직접 계산해서 자리로 넣음 (매시 따라감)
+  if (ai && ai.named.length) {
+    const nm = ai.named.filter(n => /녹색선/.test(n.name) && /(1H|4H|1시간|4시간)/i.test(n.name) && !/위 전환|돌파|넘으면/.test(n.name));
+    if (nm.length) {
+      const mk = await market(cfg.c);
+      for (const n of nm) {
+        const t = /4H|4시간/i.test(n.name) ? '4H' : '1H', v = mk.safe[t];
+        if (!isFinite(v) || (n.side === '숏' ? v <= mk.last : v >= mk.last) || Math.abs(v / mk.last - 1) > 0.12) continue;
+        if (found.some(f => f.ln === t && f.sd === n.side)) continue;
+        const [lo, hi] = lineBand(v); found.push({ sd: n.side, lo, hi, ln: t, txt: `${t} SAFE 녹색선 (강사 글: ${n.name})`.slice(0, 120) });
+        note.push(`📈 ${t} SAFE 녹색선은 봇이 계산해서 넣었어요: ${fmt(v)} (매시 따라감)`);
+      }
+    }
+  }
   if (!found.length) return say(env, `${note.join('\n')}\n\n진입할 가격 자리를 못 찾았어요 (현재가 ${fmt(px)} 기준 ±12% 안).\n빠진 자리는 /추가 숏 64500 65500 처럼 직접 넣어 주세요.`);
   return register(env, cfg, found, src, note);
 }
@@ -164,9 +194,9 @@ async function register(env, cfg, found, src, note = []) {
   let id = Z.reduce((a, z) => Math.max(a, z.id), 0);
   const now = Date.now() / 1000, added = [];
   for (const f of found) {
-    const dup = Z.find(z => z.sd === f.sd && !!z.own === !!f.own && z.lo <= f.hi * 1.001 && z.hi >= f.lo * 0.999);
+    const dup = Z.find(z => z.sd === f.sd && !!z.own === !!f.own && (f.ln || z.ln ? z.ln === f.ln : z.lo <= f.hi * 1.001 && z.hi >= f.lo * 0.999));
     if (dup) { dup.exp = now + cfg.life * 3600; if (f.inv && !dup.inv) dup.inv = f.inv; continue; }
-    const z = { id: ++id, sd: f.sd, lo: f.lo, hi: f.hi, txt: f.txt, t: now, exp: now + cfg.life * 3600, near: false, st: 'new', own: !!f.own, ...(f.inv ? { inv: f.inv } : {}) };
+    const z = { id: ++id, sd: f.sd, lo: f.lo, hi: f.hi, txt: f.txt, t: now, exp: now + cfg.life * 3600, near: false, st: 'new', own: !!f.own, ...(f.inv ? { inv: f.inv } : {}), ...(f.ln ? { ln: f.ln } : {}) };
     Z.push(z); added.push(z);
   }
   await putJ(env, 'zones', Z);
@@ -178,12 +208,13 @@ async function register(env, cfg, found, src, note = []) {
   return say(env, lines.join('\n'), null, kb.length ? { inline_keyboard: kb } : null);
 }
 const zTag = z => z.own ? '[내]' : '[강사]';
-const zLine = z => `${zTag(z)} #${z.id} ${z.sd} ${fmt(z.lo)}${z.hi !== z.lo ? '~' + fmt(z.hi) : ''}${z.st === 'new' ? '' : ' (' + z.st + ')'} — ${z.txt}`;
+const zLine = z => `${zTag(z)} #${z.id} ${z.sd} ${z.ln ? `${z.ln} SAFE 녹색선 ${fmt((z.lo + z.hi) / 2)} (매시 따라감)` : fmt(z.lo) + (z.hi !== z.lo ? '~' + fmt(z.hi) : '')}${z.st === 'new' ? '' : ' (' + z.st + ')'} — ${z.txt}`;
 
 const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·숏 가격 자리를 등록해요.
 /자리 — 등록된 자리 보기
 /삭제 3 5 — 번호로 지우기 (/삭제 전부)
 /추가 숏 64500 65500 — 빠진 강사 자리 직접 추가
+/녹색선 — 1H·4H·날봉 SAFE 녹색선 값 · /녹색선 숏 → 자리로 넣기 (매시 따라감)
 /내자리 롱 57500 58000 메모 — 내가 그린 자리 (강사 자리와 따로 표시)
 /무효 3 68400 — 3번 자리의 무효화선(판단 손절선) 직접 지정
 /시드 1000 · /리스크 1 — 1R 정하기
@@ -335,10 +366,30 @@ async function gate(path) {   // Gate가 잠깐 막으면(429·5xx) 1.5초·4초
 async function lastPrice(c) { const t = await gate(`tickers?contract=${c}`); return +t[0].last; }
 const bars = j => j.map(k => ({ t: +k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +(k.sum || k.v || 0) })).sort((a, b) => a.t - b.t);
 async function market(c) {
-  const [h1, h4, d1, info, last] = await Promise.all([gate(`candlesticks?contract=${c}&interval=1h&limit=400`), gate(`candlesticks?contract=${c}&interval=4h&limit=200`), gate(`candlesticks?contract=${c}&interval=1d&limit=1000`), gate(`contracts/${c}`), lastPrice(c)]);
+  const [h1, h4, d1, info, last] = await Promise.all([gate(`candlesticks?contract=${c}&interval=1h&limit=400`), gate(`candlesticks?contract=${c}&interval=4h&limit=600`), gate(`candlesticks?contract=${c}&interval=1d&limit=1000`), gate(`contracts/${c}`), lastPrice(c)]);
   const H = bars(h1), H4 = bars(h4), D = bars(d1), core = coreState(D);
   const allow = core.st === 'T' ? [core.d > 0 ? '롱' : '숏'] : core.st === 'R' ? boxSide(core.box, last) : [];
-  return { c, H, H4, D, last, core, allow, rest: core.st !== 'T' && !(core.st === 'R' && allow.length), qm: +info.quanto_multiplier || 0.0001, levMax: +info.leverage_max || 100, mmr: +info.maintenance_rate || 0.005, prec: decimals(info.order_price_round) };
+  const safe = { '1H': safeLine(H.slice(0, -1)), '4H': safeLine(H4.slice(0, -1)), '날봉': safeLine(D.slice(0, -1)) };   // 마감된 봉 기준
+  return { c, H, H4, D, last, core, allow, safe, rest: core.st !== 'T' && !(core.st === 'R' && allow.length), qm: +info.quanto_multiplier || 0.0001, levMax: +info.leverage_max || 100, mmr: +info.maintenance_rate || 0.005, prec: decimals(info.order_price_round) };
+}
+/* SAFE TREND 녹색선 = 적응형 이동선 (사이트 tsaCalc의 선 부분과 같은 식 · 11/19 챌린지 일지 값과 대조: 1H 63,429 · 4H 65,036) */
+function safeLine(B, maxLen = 40, accel = 2.5) {
+  const n = B.length, C = B.map(b => b.c), isn = v => v !== v; let dyn = NaN;
+  const hiN = (a, i, L) => { if (i < L - 1) return NaN; let m = -Infinity; for (let k = i - L + 1; k <= i; k++) if (a[k] > m) m = a[k]; return m; };
+  const absC = C.map(Math.abs), dl = C.map((c, i) => Math.abs(c - (i ? C[i - 1] : 0)));
+  for (let i = 0; i < n; i++) {
+    const mx = hiN(absC, i, 200), len = 5 + (C[i] + mx) / (2 * mx) * (maxLen - 5); let md = hiN(dl, i, 200); if (md === 0) md = 1;
+    const al = Math.min(1, 2 / (len + 1) * (1 + dl[i] / md * accel));
+    dyn = (i === 0 || isn(dyn)) ? C[i] : al * C[i] + (1 - al) * dyn;
+  }
+  return dyn;
+}
+const LINE_W = 0.0015;   // 선 자리 폭 = 선 ±0.15%
+const lineBand = v => [v * (1 - LINE_W), v * (1 + LINE_W)];
+function followLines(Z, mk) {   // 녹색선 자리는 매시 지금 값으로 옮김
+  let ch = false;
+  for (const z of Z) if (z.ln && isFinite(mk.safe[z.ln])) { const [a, b] = lineBand(mk.safe[z.ln]); if (Math.abs(a - z.lo) > 1) { z.lo = a; z.hi = b; ch = true; } }
+  return ch;
 }
 const decimals = s => { s = String(s || '0.1'); return s.includes('.') ? s.split('.')[1].replace(/0+$/, '').length || 0 : 0; };
 function boxSide(b, L) { const p = (L - b.bot) / (b.top - b.bot); return p >= .7 ? ['숏'] : p <= .3 ? ['롱'] : []; }
@@ -486,6 +537,7 @@ async function tick(env) {
     mk = mk || await market(cfg.c);
     const bi = mk.H.findIndex(x => x.t === closedBar), b = bi >= 0 ? mk.H[bi] : null, pb = bi > 0 ? mk.H[bi - 1] : null;
     if (b) {
+      if (followLines(Z, mk)) dirty = true;
       // 시험 신호: 이 봉이나 직전 봉이 자리에 닿고, 종가는 자리 반대편으로 안 빠졌고, CPR 근사 모양 → ½R
       const testSig = async z => {
         if (!(z.st === 'new' || z.st === '근처') || !pb) return false;
