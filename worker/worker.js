@@ -232,7 +232,7 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 /추가 숏 64500 65500 — 빠진 강사 자리 직접 추가
 /녹색선 — 1H·4H·날봉 SAFE 녹색선 값 · /녹색선 숏 → 자리로 넣기 (매시 따라감)
 /내자리 롱 57500 58000 메모 — 내가 그린 자리 (강사 자리와 따로 표시)
-/무효 3 68400 — 3번 자리의 무효화선(판단 손절선) 직접 지정
+/무효 3 68400 — 3번 자리의 무효화선(기준선 — 깨지면 새 진입 안 함, 손절은 그 1% 바깥 하드) 직접 지정
 /시드 1000 · /리스크 1 — 1R 정하기
 /반대 ½ | 1 | 막기 — 날봉 반대 방향 자리 크기
 /기록 3 — 3번 자리 공부방용 기록 초안 (2강 형식)
@@ -481,14 +481,14 @@ function sheet(z, mk, cfg, Z, mode, entryPx, opt = {}) {
   const lines = [
     `${z.sd} ${mode === 'limit' ? '지정가' : '시장가(1H 마감 확인)'} · ${opt.cap ? '시험 신호 → ' + (mult < 1 ? '½R' : '1R') : ctr ? (mk.rest ? '날봉 쉼(판정 중) → ' : '날봉 반대 → ') + (mult < 1 ? '½R' : '1R') : '날봉 방향 → 1R'}`,
     `진입 ${f(E)}${deep ? ' (손익비 맞추려고 자리 안쪽으로)' : ''}`,
-    `판단 손절: 1H 종가가 ${f(CL)} ${d > 0 ? '아래' : '위'}에서 마감하면 정리 (${clG.toFixed(1)}R) — ${st.why}`,
+    `자리 기준선: 1H 종가가 ${f(CL)} ${d > 0 ? '아래' : '위'}에서 마감하면 자리 틀림 → 미체결 주문만 취소, 들어간 포지션은 하드 손절에 맡김 — ${st.why}`,
     `하드 손절 ${f(SL)} (${stopPct.toFixed(2)}%, 꼬리 대비) — 거래소에 걸어 둘 주문`,
     `1차 익절 ${f(tp1)} (${r1.toFixed(1)}R) 절반 · 완익 ${f(tp2)} (${r2.toFixed(1)}R)${oppIn ? ` — 참고: 가는 길에 반대 강사 자리 ${f(oppIn)} (${(Math.abs(oppIn - E) / risk).toFixed(1)}R)` : ''}`,
     `1R ${R1.toFixed(2)} USDT · ${cts}계약 · ${lev}x 격리 · 증거금 ${margin.toFixed(2)} (시드의 ${(margin / cfg.seed * 100).toFixed(1)}%)`,
     `① ${mode === 'limit' ? '지정가' : '시장가'} ${buy} ${f(E)} × ${cts}계약 (= ${(cts * mk.qm).toFixed(4)} ${mk.c.split('_')[0]} · 약 ${(cts * mk.qm * E).toFixed(0)} USDT)`,
     `② 하드 손절: 조건부 시장가 ${sell} · 트리거 ${f(SL)} · 감소 전용`,
     `③ 익절: 지정가 ${sell} ${f(tp1)} × ${half}계약 · 나머지 ${f(tp2)} · 감소 전용`,
-    `④ 1차 체결되면 손절을 ${f(E)}(본절)로 · 판단 손절 알림이 오면 직접 정리`,
+    `④ 1차 체결되면 손절을 ${f(E)}(본절)로 · 그 전엔 기준선이 깨져도 하드 손절 그대로 둠`,
     `예상 청산 ${f(liq)}`,
   ];
   if (warn) lines.splice(5, 0, warn);
@@ -534,7 +534,7 @@ async function planButtons(env, z, sh, kind, how) {
   await putJ(env, 'plans', P.slice(-40));
   return { inline_keyboard: [[{ text: '✅ 진입함', callback_data: `pl:in:${pid}` }, { text: '➖ 안 들어감', callback_data: `pl:no:${pid}` }]] };
 }
-const trKb = t => t.st === 'open' ? { inline_keyboard: [[{ text: `🎯 1차 익절 (${t.r1.toFixed(1)}R)`, callback_data: `tr:tp1:${t.id}` }], [{ text: '🛑 하드 손절 (−1R)', callback_data: `tr:sl:${t.id}` }, { text: `✂ 판단 손절 (${t.clG.toFixed(1)}R)`, callback_data: `tr:cl:${t.id}` }]] }
+const trKb = t => t.st === 'open' ? { inline_keyboard: [[{ text: `🎯 1차 익절 (${t.r1.toFixed(1)}R)`, callback_data: `tr:tp1:${t.id}` }], [{ text: '🛑 하드 손절 (−1R)', callback_data: `tr:sl:${t.id}` }, { text: `✂ 직접 정리 (약 ${t.clG.toFixed(1)}R)`, callback_data: `tr:cl:${t.id}` }]] }
   : t.st === 'tp1' ? { inline_keyboard: [[{ text: `🏁 2차 익절 (합계 ${(t.r1 / 2 + t.r2 / 2).toFixed(1)}R)`, callback_data: `tr:tp2:${t.id}` }, { text: `⚖ 본절 (합계 ${(t.r1 / 2).toFixed(1)}R)`, callback_data: `tr:be:${t.id}` }]] } : null;
 const trLine = t => `일지 #${t.id} [${t.kind}] ${t.sd} ${fmt(t.E)} · ${t.st === 'done' ? `결과 ${t.R >= 0 ? '+' : ''}${t.R.toFixed(2)}R (${t.res})` : t.st === 'tp1' ? '1차 익절 후 본절 대기' : '진행 중'}`;
 async function onTrade(env, q, act, key) {
@@ -556,7 +556,7 @@ async function onTrade(env, q, act, key) {
   if (act === 'tp1' && t.st === 'open') { t.st = 'tp1'; await putJ(env, 'trades', T); await ans('1차 익절'); return say(env, `📒 ${trLine(t)}\n손절을 ${fmt(t.E)}(본절) 근처로 옮겼는지 확인!`, null, trKb(t)); }
   const R = { sl: -1, cl: t.clG, tp2: t.r1 / 2 + t.r2 / 2, be: t.r1 / 2 }[act];
   if (R === undefined || ((act === 'tp2' || act === 'be') && t.st !== 'tp1') || ((act === 'sl' || act === 'cl') && t.st !== 'open')) return ans('지금 상태에선 못 눌러요');
-  t.R = R; t.res = { sl: '하드 손절', cl: '판단 손절', tp2: '2차 익절', be: '1차 후 본절' }[act]; t.st = 'done'; t.tout = Date.now() / 1000; t.usd = t.R * t.R1;
+  t.R = R; t.res = { sl: '하드 손절', cl: '직접 정리', tp2: '2차 익절', be: '1차 후 본절' }[act]; t.st = 'done'; t.tout = Date.now() / 1000; t.usd = t.R * t.R1;
   await putJ(env, 'trades', T); await ans(t.res);
   return say(env, `📒 ${trLine(t)} · ${t.usd >= 0 ? '+' : ''}${t.usd.toFixed(2)} USDT\n${summary(T)}`);
 }
@@ -627,7 +627,7 @@ async function tick(env) {
         const inZone = d > 0 ? b.c >= z.lo : b.c <= z.hi;
         const okShape = inZone && (d > 0 ? (b.c - b.l) >= 0.5 * rng : (b.h - b.c) >= 0.5 * rng);
         if (broke) {
-          await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 틀림 — 미체결 주문 취소`, `${zLine(z)}\n1H 종가 ${fmt(b.c)}가 판단 손절선 ${fmt(clv)} 너머에서 마감했어요.\n체결된 포지션이 있으면 정리하세요 (그림이 틀린 것 — 털림이 아니라 틀림).`, 5);
+          await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 틀림 — 미체결 주문 취소`, `${zLine(z)}\n1H 종가 ${fmt(b.c)}가 기준선 ${fmt(clv)} 너머에서 마감했어요.\n새로 들어가진 마세요. 이미 들어간 포지션은 하드 손절에 맡겨요 (백테스트 4경우 모두 마감 정리보다 하드에 맡기는 쪽이 건당 +0.15~0.24R 나음).`, 5);
           z.st = 'done'; dirty = true;
         } else if (okShape && (z.st === 'new' || z.st === '근처')) {
           if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) continue;

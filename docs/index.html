@@ -1329,7 +1329,7 @@ function planZone(z,sd,H1,X,TL,H4,inv){
   return{...base,E,SL,CL,why:S0.why,deep,pass,passWhy:pass?`손익비 부족 — 이 손절로는 자리 끝 ${fmtP(far)}에서 들어가도 ${rrMin}R이 안 나와요`:'',tg,tg2,tgN,tg2N,net,net2,rr:Math.abs(tg-E)/risk,rows};
 }
 function planLines(pl){if(pl.pass)return`<li class="bad">${esc(pl.passWhy||pl.why)}</li>`;
-  return`<li>진입 ${fmtP(pl.E)}${pl.deep?' (손익비 맞추려고 자리 안쪽)':''} · 1H 마감 확인 후</li><li>판단 손절: 1H가 ${fmtP(pl.CL)} ${pl.sd==='롱'?'아래':'위'}에서 마감 — ${esc(pl.why)}</li><li>실제 손절 ${fmtP(pl.SL)} (손절폭 ${(Math.abs(pl.E-pl.SL)/pl.E*100).toFixed(2)}% · 판단 손절선에서 1% 바깥, 거래소에 걸 주문)</li>`}
+  return`<li>진입 ${fmtP(pl.E)}${pl.deep?' (손익비 맞추려고 자리 안쪽)':''} · 1H 마감 확인 후</li><li>기준선 ${fmtP(pl.CL)}: 1H가 ${pl.sd==='롱'?'아래':'위'}에서 마감하면 자리 틀림 → 새 진입 안 함 (들어간 건 하드에 맡김) — ${esc(pl.why)}</li><li>하드 손절 ${fmtP(pl.SL)} (손절폭 ${(Math.abs(pl.E-pl.SL)/pl.E*100).toFixed(2)}% · 기준선에서 1% 바깥, 거래소에 걸 주문 · 이것만 손절)</li>`}
 function spotStatus(z,long,B,cl){
   const L=B[B.length-1].close,pc=B[B.length-2],lv=cl||(long?z.bot:z.top);
   const touched=long?pc.low<=z.top:pc.high>=z.bot,broke=long?pc.close<lv:pc.close>lv,inZ=long?pc.close>=z.bot:pc.close<=z.top;
