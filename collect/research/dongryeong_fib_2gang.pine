@@ -1,0 +1,214 @@
+//@version=5
+// 동령 2강 피보나치 — 되돌림 · 트랩 · 확장 · 클러스터존 (강의 #27 규칙)
+// 쓰는 법: 4H 차트에 추가하면 기본 점으로 바로 그려짐. 점을 바꾸려면 설정에서 날짜·시간만 대충 넣으면 ±범위 안의 꼬리 끝을 자동으로 잡음.
+// 규칙: 하락은 고점→저점(위쪽이 저항), 상승은 저점→고점(아래쪽이 지지) · 소파동은 0.886까지, 1 너머는 트랩(1.133·1.275·1.414)
+//       한 번 닿은 레벨은 다시 안 씀 · 서로 다른 파동 레벨이 겹치는 곳만 클러스터 · 트랩은 대파동 레벨과 겹칠 때만 · 확장 핵심은 1과 1.618
+// 겹침 폭(%)은 강의에 숫자가 없음 — 기본 0.3%는 백테스트용으로 정한 값, 바꿔 보면서 눈으로 맞춰 볼 것
+indicator('동령 2강 피보 (되돌림·트랩·확장·클러스터)', overlay = true, max_lines_count = 300, max_labels_count = 300, max_boxes_count = 60, max_bars_back = 5000)
+
+gA = '대파동 (가장 큰 흐름 — 하락이면 올타임 고점부터)'
+gB = '소파동 (그 뒤 큰 하락이 시작된 고점 / 큰 하락 뒤 저점)'
+gC = '소소파동 (단타용)'
+gE = '확장 (점 3개, 목표가)'
+gK = '클러스터 · 표시'
+
+aOn = input.bool(true, '대파동 보기', group = gA)
+aDir = input.string('하락 (고점→저점)', '방향', options = ['하락 (고점→저점)', '상승 (저점→고점)'], group = gA)
+a1 = input.time(timestamp('GMT+9', 2025, 10, 6, 9, 0), '① 왼쪽 점', group = gA)
+a2 = input.time(timestamp('GMT+9', 2026, 12, 5, 4, 0), '② 오른쪽 점', group = gA)
+
+bOn = input.bool(true, '소파동 보기', group = gB)
+bDir = input.string('하락 (고점→저점)', '방향', options = ['하락 (고점→저점)', '상승 (저점→고점)'], group = gB)
+b1 = input.time(timestamp('GMT+9', 2026, 11, 4, 21, 0), '① 왼쪽 점', group = gB)
+b2 = input.time(timestamp('GMT+9', 2026, 12, 5, 4, 0), '② 오른쪽 점', group = gB)
+
+cOn = input.bool(true, '소소파동 보기', group = gC)
+cDir = input.string('하락 (고점→저점)', '방향', options = ['하락 (고점→저점)', '상승 (저점→고점)'], group = gC)
+c1 = input.time(timestamp('GMT+9', 2026, 11, 23, 21, 0), '① 왼쪽 점', group = gC)
+c2 = input.time(timestamp('GMT+9', 2026, 12, 5, 4, 0), '② 오른쪽 점', group = gC)
+
+eOn = input.bool(true, '확장 보기', group = gE)
+eDir = input.string('하락 (고점→저점→고점)', '방향', options = ['하락 (고점→저점→고점)', '상승 (저점→고점→저점)'], group = gE)
+e1 = input.time(timestamp('GMT+9', 2026, 12, 1, 17, 0), '① 첫 점', group = gE)
+e2 = input.time(timestamp('GMT+9', 2026, 12, 3, 21, 0), '② 둘째 점', group = gE)
+e3 = input.time(timestamp('GMT+9', 2026, 12, 4, 1, 0), '③ 셋째 점', group = gE)
+
+snapH = input.int(12, '클릭한 곳에서 꼬리 끝 찾는 범위 (± 시간)', minval = 0, group = gK)
+wPct = input.float(0.3, '겹침 폭 (%) — 강의엔 숫자 없음', step = 0.05, minval = 0.01, group = gK)
+skipUsed = input.bool(true, '한 번 닿은 레벨은 클러스터에서 빼기', group = gK)
+rightLen = input.int(25, '선 오른쪽 길이 (봉)', minval = 5, group = gK)
+showLbl = input.bool(true, '레벨 이름 표시', group = gK)
+
+snapMs = snapH * 3600000
+W = wPct / 100
+
+// 클릭한 시각 ±범위에서 가장 높은 고가 · 가장 낮은 저가와 그 봉
+anchor(t) =>
+    var float hi = na
+    var int hiI = na
+    var float lo = na
+    var int loI = na
+    if math.abs(time - t) <= snapMs
+        if na(hi) or high > hi
+            hi := high
+            hiI := bar_index
+        if na(lo) or low < lo
+            lo := low
+            loI := bar_index
+    [hi, hiI, lo, loI]
+
+[aH1, aH1i, aL1, aL1i] = anchor(a1)
+[aH2, aH2i, aL2, aL2i] = anchor(a2)
+[bH1, bH1i, bL1, bL1i] = anchor(b1)
+[bH2, bH2i, bL2, bL2i] = anchor(b2)
+[cH1, cH1i, cL1, cL1i] = anchor(c1)
+[cH2, cH2i, cL2, cL2i] = anchor(c2)
+[eH1, eH1i, eL1, eL1i] = anchor(e1)
+[eH2, eH2i, eL2, eL2i] = anchor(e2)
+[eH3, eH3i, eL3, eL3i] = anchor(e3)
+
+var line[] LN = array.new_line()
+var label[] LB = array.new_label()
+var box[] BX = array.new_box()
+// 클러스터 후보: 가격 · 파동 번호(1 대, 2 소, 3 소소, 4 확장) · 트랩 여부 · 이름
+var float[] P = array.new_float()
+var int[] WV = array.new_int()
+var bool[] TR = array.new_bool()
+var string[] NM = array.new_string()
+
+f(p) => str.tostring(p, '#,###')
+
+// 끝점 뒤로 가격이 그 레벨에 닿았나 (끝점 다음 봉부터 지금까지)
+touchedAfter(endI, lvl, endP) =>
+    bool hit = false
+    n = bar_index - endI
+    if n > 0
+        for k = 0 to math.min(n - 1, 4999)
+            if lvl > endP ? high[k] >= lvl : low[k] <= lvl
+                hit := true
+                break
+    hit
+
+drawLvl(x1, p, col, txt, used) =>
+    x0 = math.max(x1, bar_index - 4999)
+    array.push(LN, line.new(x0, p, bar_index + rightLen, p, color = used ? color.new(col, 70) : col, style = used ? line.style_dotted : line.style_solid, width = 1))
+    if showLbl
+        array.push(LB, label.new(bar_index + rightLen, p, txt + '  ' + f(p) + (used ? ' (씀)' : ''), style = label.style_label_left, color = color.new(color.white, 100), textcolor = used ? color.new(col, 50) : col, size = size.small))
+    0
+
+// 되돌림 파동: 왼쪽 p1 → 오른쪽 p2, 레벨 r = p2 + (p1 - p2) * r (트뷰 피보 되돌림과 같음)
+wave(id, nm, col, down, H1, H1i, L1, L1i, H2, H2i, L2, L2i, small) =>
+    p1 = down ? H1 : L1
+    i1 = down ? H1i : L1i
+    p2 = down ? L2 : H2
+    i2 = down ? L2i : H2i
+    if na(p1) or na(p2)
+        array.push(LB, label.new(bar_index, close, nm + ': 점을 못 찾음 (차트에 그 시점 봉이 없거나 범위 밖)', style = label.style_label_down, color = color.red, textcolor = color.white, size = size.small))
+    else
+        lv = small ? array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.705, 0.786, 0.886) : array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.705, 0.786, 0.886, 1.0)
+        for r in lv
+            p = p2 + (p1 - p2) * r
+            used = r > 0 and touchedAfter(i2, p, p2)
+            drawLvl(i1, p, col, nm + ' ' + str.tostring(r), used)
+            if r > 0 and r < 1 and not (skipUsed and used)
+                array.push(P, p)
+                array.push(WV, id)
+                array.push(TR, false)
+                array.push(NM, nm + ' ' + str.tostring(r))
+        if small   // 1(원래 고점·저점)은 안 쓰고 그 너머는 트랩
+            for r in array.from(1.133, 1.275, 1.414)
+                p = p2 + (p1 - p2) * r
+                used = touchedAfter(i2, p, p2)
+                drawLvl(i1, p, color.purple, nm + ' 트랩 ' + str.tostring(r), used)
+                if not (skipUsed and used)
+                    array.push(P, p)
+                    array.push(WV, id)
+                    array.push(TR, true)
+                    array.push(NM, nm + ' 트랩 ' + str.tostring(r))
+        array.push(LN, line.new(math.max(i1, bar_index - 4999), p1, math.max(i2, bar_index - 4999), p2, color = color.new(col, 40), style = line.style_dashed))
+    0
+
+if barstate.islast
+    for l in LN
+        line.delete(l)
+    for l in LB
+        label.delete(l)
+    for b in BX
+        box.delete(b)
+    array.clear(LN)
+    array.clear(LB)
+    array.clear(BX)
+    array.clear(P)
+    array.clear(WV)
+    array.clear(TR)
+    array.clear(NM)
+    if aOn
+        wave(1, '대', color.blue, aDir == '하락 (고점→저점)', aH1, aH1i, aL1, aL1i, aH2, aH2i, aL2, aL2i, false)
+    if bOn
+        wave(2, '소', color.green, bDir == '하락 (고점→저점)', bH1, bH1i, bL1, bL1i, bH2, bH2i, bL2, bL2i, true)
+    if cOn
+        wave(3, '소소', color.orange, cDir == '하락 (고점→저점)', cH1, cH1i, cL1, cL1i, cH2, cH2i, cL2, cL2i, true)
+    if eOn
+        dn = eDir == '하락 (고점→저점→고점)'
+        q1 = dn ? eH1 : eL1
+        q2 = dn ? eL2 : eH2
+        q3 = dn ? eH3 : eL3
+        i3 = dn ? eH3i : eL3i
+        if na(q1) or na(q2) or na(q3)
+            array.push(LB, label.new(bar_index, close, '확장: 점을 못 찾음', style = label.style_label_down, color = color.red, textcolor = color.white, size = size.small))
+        else
+            for r in array.from(0.0, 0.618, 1.0, 1.272, 1.618)
+                p = q3 + (q2 - q1) * r      // 트뷰 추세 기반 피보 확장과 같음
+                drawLvl(i3, p, color.red, '확장 ' + str.tostring(r), false)
+                if r > 0
+                    array.push(P, p)
+                    array.push(WV, 4)
+                    array.push(TR, false)
+                    array.push(NM, '확장 ' + str.tostring(r))
+    // 클러스터: 서로 다른 파동 레벨이 겹침 폭 안 · 트랩은 대파동 레벨과 겹칠 때만
+    n = array.size(P)
+    var float[] CL = array.new_float()
+    var float[] CH = array.new_float()
+    var string[] CT = array.new_string()
+    array.clear(CL)
+    array.clear(CH)
+    array.clear(CT)
+    if n > 1
+        for i = 0 to n - 2
+            for j = i + 1 to n - 1
+                vi = array.get(P, i)
+                vj = array.get(P, j)
+                wi = array.get(WV, i)
+                wj = array.get(WV, j)
+                ti = array.get(TR, i)
+                tj = array.get(TR, j)
+                ok = wi != wj and math.abs(vi / vj - 1) <= W and (not ti or wj == 1) and (not tj or wi == 1)
+                if ok
+                    cLo = math.min(vi, vj)
+                    cHi = math.max(vi, vj)
+                    merged = false
+                    mm = array.size(CL)
+                    if mm > 0
+                        for k = 0 to mm - 1
+                            if cLo <= array.get(CH, k) * (1 + W) and cHi >= array.get(CL, k) * (1 - W)
+                                array.set(CL, k, math.min(cLo, array.get(CL, k)))
+                                array.set(CH, k, math.max(cHi, array.get(CH, k)))
+                                t = array.get(CT, k)
+                                if not str.contains(t, array.get(NM, i))
+                                    t := t + ' + ' + array.get(NM, i)
+                                if not str.contains(t, array.get(NM, j))
+                                    t := t + ' + ' + array.get(NM, j)
+                                array.set(CT, k, t)
+                                merged := true
+                                break
+                    if not merged
+                        array.push(CL, cLo)
+                        array.push(CH, cHi)
+                        array.push(CT, array.get(NM, i) + ' + ' + array.get(NM, j))
+    m = array.size(CL)
+    if m > 0
+        for k = 0 to m - 1
+            bLo = array.get(CL, k)
+            bHi = array.get(CH, k)
+            pad = (bHi + bLo) / 2 * 0.0005
+            array.push(BX, box.new(bar_index - 60, bHi + pad, bar_index + rightLen, bLo - pad, border_color = color.new(color.yellow, 20), bgcolor = color.new(color.yellow, 75), text = '클러스터 ' + f(bLo) + '~' + f(bHi) + '\n' + array.get(CT, k), text_size = size.small, text_color = color.new(color.white, 0), text_halign = text.align_left))
