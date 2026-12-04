@@ -288,7 +288,7 @@ async function tick(env) {
     const inside = last >= z.lo && last <= z.hi;
     if (!z.near && (dist <= cfg.near || inside)) {
       mk = mk || await market(cfg.c);
-      if (cfg.ctr === 'block' && !mk.allow.includes(z.sd) && !mk.rest) { z.near = true; dirty = true; continue; }
+      if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) { z.near = true; dirty = true; continue; }
       await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sheet(z, mk, cfg, Z, 'limit').text}`, 4);
       z.near = true; dirty = true;
     }
