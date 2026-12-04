@@ -146,10 +146,14 @@ async function onMessage(env, m) {
   const px = await lastPrice(cfg.c);
   const src = (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글';
   let ai = null; try { ai = await aiZones(env, text, px); } catch (e) { ai = null; }
-  const found = ai ? ai.zones : parseZones(text, px);
+  const rule = parseZones(text, px);
+  const useRule = !(ai && ai.zones.length);
+  const found = useRule ? rule : ai.zones;
   const note = [];
-  if (ai) note.push(`🤖 AI가 글을 읽고 뽑은 자리예요 (${ai.model.split('/').pop()}).`);
-  else note.push(env.AI ? '⚠ AI 해석이 실패해서 단어 규칙으로 읽었어요. 꼭 확인하세요.' : '단어 규칙으로 읽었어요 (AI 연결 전).');
+  if (ai && !useRule) note.push(`🤖 AI가 글을 읽고 뽑은 자리예요 (${ai.model.split('/').pop()}).`);
+  else if (ai && rule.length) note.push('⚠ AI가 자리를 못 뽑아서 단어 규칙으로 읽었어요. 경고·목표가가 섞였는지 꼭 확인하세요.');
+  else if (ai) note.push(`🤖 AI가 글을 읽었어요 (${ai.model.split('/').pop()}).`);
+  if (!ai) note.push(env.AI ? '⚠ AI 해석이 실패해서 단어 규칙으로 읽었어요. 꼭 확인하세요.' : '단어 규칙으로 읽었어요 (AI 연결 전).');
   if (ai && ai.named.length) note.push('가격 없이 이름만 있는 자리: ' + ai.named.map(n => `${n.side} ${n.name}`).join(' · '));
   if (!found.length) return say(env, `${note.join('\n')}\n\n진입할 가격 자리를 못 찾았어요 (현재가 ${fmt(px)} 기준 ±12% 안).\n빠진 자리는 /추가 숏 64500 65500 처럼 직접 넣어 주세요.`);
   return register(env, cfg, found, src, note);
@@ -216,6 +220,7 @@ async function aiZones(env, text, px) {
   const plain = text.normalize('NFKC');
   if (!env.AI) return null;
   const messages = [{ role: 'system', content: AI_SYS }, { role: 'user', content: `현재 BTC 가격: ${Math.round(px)}\n\n글:\n${text.normalize('NFKC').slice(0, 9000)}` }];
+  let empty = null;
   for (const model of AI_MODELS) {
     try {
       const r = await env.AI.run(model, { messages, max_tokens: 1500, temperature: 0.1 });
@@ -223,10 +228,12 @@ async function aiZones(env, text, px) {
         : r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content : r.output_text || '');
       const j = parseAiJson(raw);
       if (!j) continue;
-      return { model, ...cleanAi(j, px, plain) };
+      const c = { model, ...cleanAi(j, px, plain) };
+      if (c.zones.length) return c;
+      empty = empty || c;                                   // 자리를 하나도 못 뽑으면 다음 모델로 한 번 더
     } catch (e) { /* 다음 모델로 */ }
   }
-  return null;
+  return empty;
 }
 function parseAiJson(raw) {
   const t = String(raw || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(json)?/g, '');
@@ -317,7 +324,14 @@ function levelsIn(line) {
 }
 
 /* ---------- 시세 ---------- */
-async function gate(path) { const r = await fetch(GATE + path, { headers: { 'user-agent': 'dr-bot' } }); if (!r.ok) throw new Error('Gate ' + r.status); return r.json(); }
+async function gate(path) {   // Gate가 잠깐 막으면(429·5xx) 1.5초·4초 쉬고 다시 (Cloudflare는 여러 사람이 같은 IP를 써서 429가 가끔 남)
+  for (let i = 0; ; i++) {
+    const r = await fetch(GATE + path, { headers: { 'user-agent': 'dr-bot' } });
+    if (r.ok) return r.json();
+    if (i >= 2 || !(r.status === 429 || r.status >= 500)) throw new Error(r.status === 429 ? 'Gate 429 (거래소가 잠깐 요청을 막았어요. 1~2분 뒤 다시 보내 주세요)' : 'Gate ' + r.status);
+    await new Promise(x => setTimeout(x, i ? 4000 : 1500));
+  }
+}
 async function lastPrice(c) { const t = await gate(`tickers?contract=${c}`); return +t[0].last; }
 const bars = j => j.map(k => ({ t: +k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +(k.sum || k.v || 0) })).sort((a, b) => a.t - b.t);
 async function market(c) {
