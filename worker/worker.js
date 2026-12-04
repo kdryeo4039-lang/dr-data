@@ -85,6 +85,25 @@ async function push(env, title, text, pri = 4, markup = null) {
     body: JSON.stringify({ topic: env.NTFY_TOPIC, title, message: new TextDecoder().decode(new TextEncoder().encode(text).slice(0, 3800)), priority: pri }) }).catch(() => {});
 }
 
+/* ---------- 아침 생존 알림: 매일 cfg.hb시(KST)에 한 번 — 이게 안 오면 봇이 멈춘 것 ---------- */
+async function morning(env, cfg, Z, now) {
+  const k = new Date((now + 9 * 3600) * 1000), day = k.toISOString().slice(0, 10), hb = cfg.hb ?? 8;
+  if (k.getUTCHours() !== hb) return;
+  if ((await env.DR.get('hb')) === day) return;
+  await env.DR.put('hb', day);
+  const st = await getJ(env, 'st', { lastBar: 0 }), T = await getJ(env, 'trades', []);
+  const live = Z.filter(z => z.exp > now && z.st !== 'done'), open = T.filter(t => t.st === 'open');
+  const kst = t => new Date((t + 9 * 3600) * 1000).toISOString().slice(5, 16).replace('T', ' ');
+  const lastChk = st.lastBar ? st.lastBar + 3600 : 0, stale = !lastChk || now - lastChk > 2 * 3600;
+  let mkt = '';
+  try { const mk = await market(cfg.c); mkt = `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name}\n1H 녹색선 ${fmt(mk.safe['1H'])} · 4H 녹색선 ${fmt(mk.safe['4H'])}`; } catch (e) { mkt = `시세 못 받음 (${String(e.message || e).slice(0, 60)})`; }
+  await say(env, [`☀️ 봇 정상 작동 중 (${day})`,
+    `마지막 1H 점검: ${lastChk ? kst(lastChk) : '없음'}${stale ? ' ⚠ 2시간 넘게 점검이 없어요 — Gate 오류이거나 봇이 멈췄을 수 있어요' : ''}`,
+    mkt,
+    `감시 중 자리 ${live.length}개${live.length ? '\n' + live.map(z => '· ' + zLine(z)).join('\n') : ' — 오늘 종합분석 붙여넣기 잊지 마세요'}`,
+    `진행 중 매매 ${open.length}건${open.length ? ' (/일지 로 버튼 다시 받기)' : ''}`].join('\n\n'));
+}
+
 /* ---------- 저장소 ---------- */
 const getJ = async (env, k, d) => { const v = await env.DR.get(k); return v ? JSON.parse(v) : d; };
 const putJ = (env, k, v) => env.DR.put(k, JSON.stringify(v));
@@ -110,6 +129,12 @@ async function onMessage(env, m) {
     cfg.ctr = { '½': 'half', '1': 'full', '막기': 'block' }[cmd[1]] || cmd[1]; await putJ(env, 'cfg', cfg);
     return say(env, `날봉 반대 방향 자리: ${{ half: '½R', full: '1R', block: '알림 안 함' }[cfg.ctr]}`);
   }
+  if (/^\/(상태|status)$/.test(cmd[0])) {
+    const st = await getJ(env, 'st', { lastBar: 0 }), now = Date.now() / 1000, kst = t => t ? new Date((t + 9 * 3600) * 1000).toISOString().slice(5, 16).replace('T', ' ') : '없음';
+    const late = !st.lastBar || now - (st.lastBar + 3600) > 2 * 3600;
+    return say(env, `마지막 1H 점검: ${kst(st.lastBar && st.lastBar + 3600)} 봉 마감분 (처리 ${kst(st.done)})${late ? '\n⚠ 2시간 넘게 점검이 없어요 — 1분마다 감시(Cron)가 꺼졌거나 매번 오류로 멈추는 중' : ' ✅'}\n마지막 오류: ${st.err || '없음'}\n아침 알림: 매일 ${cfg.hb ?? 8}시`);
+  }
+  if (/^\/(아침|hb)$/.test(cmd[0]) && cmd[1] !== undefined && +cmd[1] >= 0 && +cmd[1] <= 23) { cfg.hb = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `아침 생존 알림: 매일 ${cfg.hb}시 (한국 시간)`); }
   if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
   if (/^\/(유효|life)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.life = +cmd[1]; cfg.lifeSet = true; await putJ(env, 'cfg', cfg); return say(env, `새로 등록하는 자리는 ${cfg.life}시간 동안 감시해요.`); }
   if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 1R ${cfg.risk}% (${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT) · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ${cfg.testR < 1 ? '½R' : '1R'} · ${cfg.c}`);
@@ -238,6 +263,8 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 /기록 3 — 3번 자리 공부방용 기록 초안 (2강 형식)
 /유효 96 — 새 자리 감시 시간(시간)
 /시험 반 · /시험 1 — CPR 근사 시험 신호 크기 (기본 1R)
+/상태 — 봇이 매시간 점검을 제대로 하는지 · 마지막 오류
+/아침 8 — 매일 아침 생존 알림 시각 (기본 8시, 이 알림이 안 오면 봇이 멈춘 것)
 /일지 — 성적 요약 · 진행 중인 매매 버튼 다시 받기
 /결과 3 1.4 — 일지 3번 결과를 실제 R로 고치기
 /설정 — 지금 설정 보기
@@ -392,12 +419,14 @@ async function market(c) {
   return { c, H, H4, D, last, core, allow, safe, rest: core.st !== 'T' && !(core.st === 'R' && allow.length), qm: +info.quanto_multiplier || 0.0001, levMax: +info.leverage_max || 100, mmr: +info.maintenance_rate || 0.005, prec: decimals(info.order_price_round) };
 }
 /* SAFE TREND 녹색선 = 적응형 이동선 (사이트 tsaCalc의 선 부분과 같은 식 · 11/19 챌린지 일지 값과 대조: 1H 63,429 · 4H 65,036) */
-function safeLine(B, maxLen = 40, accel = 2.5) {
+function safeLine(B, maxLen = 40, accel = 2.5) {   // 200봉 최고값은 슬라이딩 덱으로 (계산량 1/100 — Cloudflare CPU 한도 대비)
   const n = B.length, C = B.map(b => b.c), isn = v => v !== v; let dyn = NaN;
-  const hiN = (a, i, L) => { if (i < L - 1) return NaN; let m = -Infinity; for (let k = i - L + 1; k <= i; k++) if (a[k] > m) m = a[k]; return m; };
   const absC = C.map(Math.abs), dl = C.map((c, i) => Math.abs(c - (i ? C[i - 1] : 0)));
+  const qa = [], qd = []; let ha = 0, hd = 0;
+  const push = (q, h, a, i) => { while (q.length > h && a[q[q.length - 1]] <= a[i]) q.pop(); q.push(i); while (q[h] <= i - 200) h++; return h; };
   for (let i = 0; i < n; i++) {
-    const mx = hiN(absC, i, 200), len = 5 + (C[i] + mx) / (2 * mx) * (maxLen - 5); let md = hiN(dl, i, 200); if (md === 0) md = 1;
+    ha = push(qa, ha, absC, i); hd = push(qd, hd, dl, i);
+    const mx = i < 199 ? NaN : absC[qa[ha]], len = 5 + (C[i] + mx) / (2 * mx) * (maxLen - 5); let md = i < 199 ? NaN : dl[qd[hd]]; if (md === 0) md = 1;
     const al = Math.min(1, 2 / (len + 1) * (1 + dl[i] / md * accel));
     dyn = (i === 0 || isn(dyn)) ? C[i] : al * C[i] + (1 - al) * dyn;
   }
@@ -576,6 +605,7 @@ async function tick(env) {
   if (!env.TG_CHAT) return;
   const cfg = await cfgOf(env); let Z = await getJ(env, 'zones', []);
   const now = Date.now() / 1000; let dirty = false;
+  try { await morning(env, cfg, Z, now); } catch (e) {}
   const live = Z.filter(z => z.exp > now && z.st !== 'done');
   if (live.length !== Z.length) { Z = live; dirty = true; }
   if (!Z.length) { if (dirty) await putJ(env, 'zones', Z); return; }
@@ -599,10 +629,12 @@ async function tick(env) {
   // 1H 마감 확인 (새 1시간봉이 마감됐을 때 한 번)
   const hourStart = Math.floor(now / 3600) * 3600, closedBar = hourStart - 3600;
   if (closedBar > st.lastBar && now - hourStart >= 20) {
+   st.lastBar = closedBar; st.err = null;
+   try {
     mk = mk || await market(cfg.c);
     const bi = mk.H.findIndex(x => x.t === closedBar), b = bi >= 0 ? mk.H[bi] : null, pb = bi > 0 ? mk.H[bi - 1] : null;
     if (b) {
-      if (followLines(Z, mk)) dirty = true;
+      if (followLines(Z, mk)) { dirty = true; await putJ(env, 'zones', Z); }   // 녹색선 자리는 뒤에서 오류가 나도 옮긴 값이 남게 먼저 저장
       // 시험 신호: 이 봉이나 직전 봉이 자리에 닿고, 종가는 자리 반대편으로 안 빠졌고, CPR 근사 모양 → cfg.testR
       const testSig = async z => {
         if (!(z.st === 'new' || z.st === '근처') || !pb) return false;
@@ -638,7 +670,8 @@ async function tick(env) {
         } else if (await testSig(z)) dirty = true;
       }
     }
-    st.lastBar = closedBar; await putJ(env, 'st', st);
+   } catch (e) { st.err = `${new Date((now + 9 * 3600) * 1000).toISOString().slice(5, 16).replace('T', ' ')} ${String(e.message || e).slice(0, 200)}`; }
+    st.done = now; await putJ(env, 'st', st);
   }
   if (dirty) await putJ(env, 'zones', Z.filter(z => z.st !== 'done'));
 }
