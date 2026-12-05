@@ -195,6 +195,15 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
 @media(max-width:900px){.kgrid{grid-template-columns:minmax(0,1fr)}.kside{position:static;max-height:320px}}
 .tbl a{color:#7cc4ff;text-decoration:none}.tbl a:hover{text-decoration:underline}
 .clog{font-size:12.5px;margin-top:4px}.clog summary{cursor:pointer;color:#8b94a5}.clog div{padding:2px 0}
+
+.yt{display:grid;gap:12px;max-width:1180px}.ycards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.ycard{background:var(--p);border:1px solid var(--line);border-radius:12px;padding:13px 14px;display:flex;flex-direction:column;gap:6px}
+.ycard h3{margin:0;font-size:15px}.ycard .ln{font-size:13.5px;line-height:1.45}.ycard .ln b{color:var(--mut);font-weight:500;margin-right:4px}
+.ybadge{display:inline-block;font-size:11.5px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);margin-right:4px;white-space:nowrap}
+.ybadge.open{border-color:var(--ok);color:var(--ok)}.ybadge.soon{border-color:var(--acc);color:var(--acc)}.ybadge.wait{color:var(--mut)}.ybadge.closed{color:#5d6576}.ybadge.warn{border-color:var(--bad);color:var(--bad)}
+.ycard .foot{margin-top:auto;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12.5px}
+.ycard a{color:#7cc4ff;text-decoration:none}.ycard a:hover{text-decoration:underline}
+.ycalc{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -207,6 +216,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
   <button data-pg="vault"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>무기고</button>
   <button data-pg="stock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 20V10M10 20V4M15 20v-7M20 20V8"/></svg>주식</button>
   <button data-pg="estate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V9l8-5 8 5v11M9 20v-6h6v6"/></svg>부동산</button>
+  <button data-pg="youth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg>청년</button>
 </nav>
 
 <div class="wrap">
@@ -593,6 +603,30 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
   </div>
  </div>
 </section>
+
+<!-- 청년 혜택 -->
+<section class="page" id="pg-youth" hidden>
+ <div class="yt">
+  <div class="card"><div class="row sb"><h2 style="margin:0">청년 혜택 모음 <small class="mut" id="yAsOf"></small></h2>
+    <span class="row" style="gap:6px"><select id="yCat" aria-label="분야"></select><select id="yStat" aria-label="상태"><option value="all">모든 상태</option><option value="act">지금 챙길 것</option><option value="open">상시·신청 가능</option><option value="soon">예정</option><option value="closed">마감·종료</option></select><select id="yMine" aria-label="내 체크"><option value="all">내 체크 전체</option><option value="todo">아직 안 본 것</option><option value="have">가입·신청함</option><option value="no">해당 없음 숨김</option></select></span></div>
+    <p class="mut" style="font-size:12.5px;margin:6px 0 0">조건·금액은 해마다 바뀌어요. 신청 전에 각 카드의 공식 링크에서 꼭 다시 확인하세요. 카드 아래 '내 체크'는 이 브라우저에만 저장되고 백업에 같이 들어가요.</p>
+    <div id="yAct" style="margin-top:10px"></div></div>
+  <div class="ycards" id="yCards"></div>
+  <div class="card"><h2 style="margin:0 0 4px">청년미래적금 대략 계산 <small class="mut">3년 만기 · 이자는 단리 근사</small></h2>
+    <div class="ycalc">
+      <label>월 납입 <input id="ycM" type="number" min="0" max="50" step="1" value="50" style="width:80px"> 만원</label>
+      <label>유형 <select id="ycT"><option value="0.06">일반형 6%</option><option value="0.12">우대형 12%</option></select></label>
+      <label>연 금리 <input id="ycR" type="number" min="0" max="10" step="0.1" value="5" style="width:70px"> %</label>
+    </div>
+    <div class="dgrid kstats" id="ycOut" style="margin-top:8px"></div>
+    <p class="mut" style="font-size:12.5px;margin:6px 0 0">정부 기여금 = 납입액 × 6% 또는 12%. 이자는 매달 같은 금액을 넣는다고 보고 단리로 어림한 값이고, 이자소득은 비과세예요. 은행별 우대금리, 기여금 지급 방식에 따라 실제와 달라요.</p></div>
+  <div class="card"><h2 style="margin:0 0 6px">더 찾아볼 곳</h2><p style="font-size:13.5px;margin:0">
+    <a href="https://www.youthcenter.go.kr" target="_blank" rel="noopener">온통청년</a> (전국·지자체 청년정책 검색) ·
+    <a href="https://www.bokjiro.go.kr" target="_blank" rel="noopener">복지로</a> (모의계산·신청) ·
+    <a href="https://www.gov.kr" target="_blank" rel="noopener">정부24</a> (보조금24 맞춤 조회) ·
+    <a href="https://www.jeju.go.kr" target="_blank" rel="noopener">제주도청</a> (도 청년사업 공고)</p></div>
+ </div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 
@@ -632,6 +666,119 @@ setCssColors();
 let page='terminal';
 
 /* ---------- 페이지 ---------- */
+
+/* ---------- 청년 혜택 ---------- */
+const Y_ASOF='2026-12-06';
+const Y_CATS={save:'자산형성',tax:'세금',house:'주거',job:'일자리',life:'교통·생활',jeju:'제주'};
+// st: open 상시/신청 가능, soon 예정, wait 다음 공고 대기, closed 종료. act: 지금 챙길 이유
+const YOUTH=[
+ {id:'future',cat:'save',name:'청년미래적금',st:'soon',
+  what:'3년 만기, 월 최대 50만 원. 정부 기여금(일반형 납입액의 6%, 우대형 12%)과 이자소득 비과세.',
+  who:'만 19~34세, 개인 소득 연 7,500만 원 이하, 가구 기준 중위소득 200% 이하. 우대형은 요건을 갖춘 중소기업 재직자·신규 취업자·소상공인.',
+  when:'1차 6/22~7/3, 2차 10/7~16 모두 마감. 3차는 2027년 예산이 국회를 통과한 뒤 모집 예정.',
+  note:'정부 계획: 우대형 기여금 12%→15%, 지방 중소기업 재직 청년 25% 우대트랙. 2026년 가입자에게도 소급할 계획이지만 국회 예산 심의 후 확정.',
+  act:'중소기업에 취업하면 우대형(12%, 지방은 더 높아질 수 있음) 대상. 3차 공고 나오면 바로.',
+  url:'https://www.kinfa.or.kr',src:'서민금융진흥원'},
+ {id:'doyak',cat:'save',name:'청년도약계좌',st:'closed',
+  what:'5년 만기 정책 적금. 신규 가입은 2025년 12월에 종료됐고, 후속 상품이 청년미래적금.',
+  who:'기존 가입자만 유지.',when:'신규 가입 불가.',
+  note:'기존 가입자의 청년미래적금 갈아타기는 1·2차 모집 때 진행됐음. 다음 기회는 공고로 확인.',
+  url:'https://www.kinfa.or.kr',src:'서민금융진흥원'},
+ {id:'isa',cat:'save',name:'ISA (일반 개인종합자산관리계좌)',st:'open',
+  what:'예·적금·국내 주식·펀드·ETF를 한 계좌에. 연 2,000만 원까지 납입, 수익 200만 원까지 비과세, 초과분 9.9% 분리과세.',
+  who:'만 19세 이상 (근로소득이 있으면 15세 이상).',when:'상시, 증권사·은행.',
+  note:'2026 세제개편안에 ISA 개편(생산적금융 ISA·청년형)이 들어 있음. 기존 ISA 가입자는 청년형·국민성장 ISA에 중복 가입 가능하다고 발표됨.',
+  url:'https://www.fsc.go.kr',src:'금융위원회'},
+ {id:'yisa',cat:'save',name:'청년형 ISA (생산적금융 ISA 청년형)',st:'soon',
+  what:'국내 주식·국내 주식형 펀드 등에 투자. 납입액의 10%를 소득공제(예: 1,000만 원 넣으면 100만 원 공제).',
+  who:'만 34세 이하, 일정 소득 이하. 가입 후 총급여 8,500만 원 또는 종합소득 7,000만 원을 넘는 해에는 공제 없음.',
+  when:'정부 발표상 2027년 상반기 출시 예정. 세법 개정이 국회를 통과해야 확정.',
+  note:'원금을 인출하면 받았던 소득공제분 소득세를 추징(3년 안 인출 시 2,000만 원당 최대 약 48만 원 예시). 투자 대상이 국내로 제한됨.',
+  act:'출시 공고를 기다리는 중. 국회 통과 여부 확인.',
+  url:'https://www.moef.go.kr',src:'재정경제부 세제개편안'},
+ {id:'saeng',cat:'life',name:'생계비계좌 (압류금지 통장)',st:'open',
+  what:'이 계좌의 예금은 월 250만 원까지 압류되지 않음.',
+  who:'누구나. 모든 금융기관을 통틀어 1인 1계좌.',when:'2026년 2월 1일부터 시행. 은행·농협·수협·신협·새마을금고·저축은행·우체국.',
+  note:'법무부가 한도 초과 입금분을 다른 계좌로 자동 분리하는 개정안을 입법예고(2026-07). 비대면 개설은 추진 중이라 지금은 창구 방문이 기본.',
+  url:'https://www.moj.go.kr',src:'법무부'},
+ {id:'dream',cat:'house',name:'청년 주택드림 청약통장',st:'open',
+  what:'청약 기능 + 최대 연 4.5%(2년 이상 유지, 납입 원금 5,000만 원·최대 10년 한도). 이자소득 비과세(이자 500만 원, 연 납입 600만 원 한도).',
+  who:'만 19~34세 무주택, 직전 연도 소득 5,000만 원 이하(사업소득자는 종합소득 6,000만 원 이하).',
+  when:'상시. 기존 청약통장에서 전환 가능(가입 기간 승계).',
+  note:'무주택 세대주 근로자는 소득공제 최대 120만 원. 1년 이상·1,000만 원 이상 납입 후 당첨 시 주택드림대출(최저 연 2%대) 연계.',
+  act:'일반 청약통장이 있다면 전환만 해도 금리가 오름.',
+  url:'https://nhuf.molit.go.kr',src:'주택도시기금'},
+ {id:'rent',cat:'house',name:'청년월세지원',st:'open',
+  what:'월 최대 20만 원, 최대 24개월(480만 원).',
+  who:'무주택 청년, 청년 본인 소득 기준 중위소득 60% 이하(1인 가구 월 약 154만 원). 2027년부터 소득 요건 완화 예정.',
+  when:'2026년부터 상시 사업. 복지로 또는 주민센터.',
+  note:'2026년 상시 전환과 함께 청약통장 가입 요건이 없어짐.',
+  url:'https://www.bokjiro.go.kr',src:'국토교통부 · 복지로'},
+ {id:'naeil',cat:'save',name:'청년내일저축계좌',st:'wait',
+  what:'월 10만 원 저축하면 정부가 월 30만 원 적립 → 3년 1,440만 원 + 이자.',
+  who:'만 15~39세, 근로·사업소득 월 10만 원 이상, 가구 소득인정액 기준 중위소득 50% 이하(2026년부터 강화).',
+  when:'2026년 모집(5/4~20) 마감. 다음 모집 공고 대기.',
+  note:'자립역량교육 10시간과 자금사용계획서가 만기 수령 조건. 청년미래적금과 중복 가입 가능.',
+  url:'https://www.bokjiro.go.kr',src:'보건복지부 · 복지로'},
+ {id:'smetax',cat:'tax',name:'중소기업 취업 청년 소득세 감면',st:'open',warn:1,
+  what:'취업일부터 5년간 근로소득세 90% 감면, 연 200만 원 한도.',
+  who:'근로계약 체결일 기준 만 15~34세(군 복무 기간 최대 6년 차감), 대상 업종 중소기업 취업자.',
+  when:'현행법은 2026년 12월 31일까지 취업한 사람이 대상. 감면신청서는 취업한 달의 다음 달 말일까지 회사에 제출.',
+  note:'2026 세제개편안: 비수도권은 기간 연장(지역에 따라 6~10년). 국회 통과·시행 시점을 꼭 확인.',
+  act:'졸업 후 중소기업 취업이면 해당. 연말 취업이면 기한 확인, 입사하면 신청서 바로 제출.',
+  url:'https://www.hometax.go.kr',src:'국세청 · 조세특례제한법 제30조'},
+ {id:'kpass',cat:'life',name:'모두의 카드 (K-패스 개편)',st:'open',
+  what:'월 기준금액을 넘는 대중교통비를 100% 환급. 기존 비율 환급과 비교해 더 유리한 쪽 자동 적용.',
+  who:'월 15회 이상 대중교통 이용자. 기준금액은 지역·유형별로 다름(수도권 일반 성인 6.2만 원 예시).',
+  when:'2026년 1월부터. 기존 K-패스 카드는 자동 적용.',note:'제주는 기준금액이 다를 수 있으니 K-패스 앱에서 확인.',
+  url:'https://korea-pass.kr',src:'국토교통부'},
+ {id:'kukchwi',cat:'job',name:'국민취업지원제도',st:'open',
+  what:'취업 상담·훈련 + 구직촉진수당(6개월). 2026년 수당 인상.',
+  who:'구직 중인 청년 등(소득·재산 요건은 유형별).',when:'상시, 고용24.',
+  note:'구직활동 계획을 안 지키면 해당 회차 수당 중단, 3회면 수급권 소멸. 재신청은 마지막 수급 후 3년.',
+  url:'https://www.work24.go.kr',src:'고용노동부'},
+ {id:'leap',cat:'job',name:'청년일자리도약장려금',st:'open',
+  what:'청년을 정규직으로 뽑아 6개월 이상 고용한 기업에 연 최대 720만 원. 2026년 비수도권 유형 신설·청년 근속 인센티브 확대.',
+  who:'기업이 신청(5인 이상 우선지원대상기업 등). 청년 요건은 유형별.',when:'2026년 시행 중.',
+  note:'입사할 회사가 참여하는지 물어볼 것. 근속 인센티브는 청년 본인에게도 지급되는 유형이 있음.',
+  url:'https://www.work24.go.kr',src:'고용노동부'},
+ {id:'jjdream',cat:'jeju',name:'제주 청년이어드림',st:'wait',
+  what:'상담을 거쳐 취업·창업·자기계발 계획에 맞춘 지원금. 2026년부터 AI 상담 기반 맞춤 지원으로 개편.',
+  who:'제주 거주 청년(19~39세).',when:'2026년 상담 신청 2/20부터. 2027년 공고 확인.',
+  note:'지원금 사용 기한이 정해져 있고, 미사용분은 환수될 수 있음.',
+  url:'https://www.jeju.go.kr',src:'제주특별자치도'},
+ {id:'jjfee',cat:'jeju',name:'제주 청년 주택 중개수수료·이사비 지원',st:'open',
+  what:'주택 매매·임대차 중개수수료 최대 30만 원. 청년 이사비 지원 예산 별도.',
+  who:'제주 청년·주거취약계층.',when:'2026년 사업(예산 소진 시 마감).',note:'',
+  url:'https://www.jeju.go.kr',src:'제주특별자치도'},
+ {id:'jjmove',cat:'jeju',name:'탐라청년출발패키지 (전입 청년 장려금)',st:'closed',
+  what:'제주로 주소를 옮긴 청년에게 지역화폐 탐나는전 지급.',
+  who:'2026년 1월 1일 이후 제주로 전입한 만 19~39세.',when:'2026년 예산 소진 예상(7월 말 신청 약 3,000건).',
+  note:'이미 제주 거주자는 해당 없음.',url:'https://www.gov.kr',src:'제주특별자치도 · 정부24'},
+ {id:'jjjob',cat:'jeju',name:'제주 청년 취업지원 희망프로젝트',st:'open',
+  what:'청년을 정규직으로 새로 뽑은 도내 기업에 월 최대 70만 원 인건비 지원. 음식·숙박·소매·금융·보건업까지 확대.',
+  who:'기업이 신청.',when:'2026년 추가 모집 진행(9월).',note:'취업할 회사가 참여하면 채용 가능성에 유리.',
+  url:'https://www.jeju.go.kr',src:'제주특별자치도'},
+];
+const Y_ST={open:['상시·신청 가능','open'],soon:['예정','soon'],wait:['다음 공고 대기','wait'],closed:['마감·종료','closed']};
+const yMine=()=>store.get('ymine',{});
+function renderYouth(){
+  const cs=$('#yCat'); if(!cs.options.length){ cs.innerHTML='<option value="all">모든 분야</option>'+Object.entries(Y_CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join(''); ['yCat','yStat','yMine'].forEach(id=>$('#'+id).addEventListener('change',renderYouth)); ['ycM','ycT','ycR'].forEach(id=>$('#'+id).addEventListener('input',yCalc)); }
+  $('#yAsOf').textContent='확인 '+Y_ASOF;
+  const cat=$('#yCat').value, st=$('#yStat').value, mf=$('#yMine').value, M=yMine();
+  const act=YOUTH.filter(y=>y.act&&M[y.id]!=='no');
+  $('#yAct').innerHTML=act.length?'<b style="font-size:13.5px">지금 챙길 것</b><ul style="margin:4px 0 0;padding-left:18px;font-size:13.5px">'+act.map(y=>`<li>${y.warn?'<span class="ybadge warn">기한</span>':''}<b>${y.name}</b> — ${y.act}</li>`).join('')+'</ul>':'';
+  const list=YOUTH.filter(y=>(cat==='all'||y.cat===cat)&&(st==='all'||(st==='act'?!!y.act:st==='closed'?(y.st==='closed'):st==='soon'?(y.st==='soon'||y.st==='wait'):y.st===st))
+    &&(mf==='all'||(mf==='todo'?!M[y.id]:mf==='have'?(M[y.id]==='have'):M[y.id]!=='no')));
+  $('#yCards').innerHTML=list.map(y=>{const s=Y_ST[y.st];return `<div class="ycard"><div><span class="ybadge ${s[1]}">${s[0]}</span>${y.warn?'<span class="ybadge warn">기한 확인</span>':''}<span class="ybadge">${Y_CATS[y.cat]}</span></div>
+    <h3>${y.name}</h3><div class="ln">${y.what}</div><div class="ln"><b>대상</b>${y.who}</div><div class="ln"><b>시기</b>${y.when}</div>${y.note?`<div class="ln mut">${y.note}</div>`:''}
+    <div class="foot"><a href="${y.url}" target="_blank" rel="noopener">${y.src} ↗</a><select data-ym="${y.id}" aria-label="내 체크"><option value="">내 체크: 미확인</option><option value="look">알아보는 중</option><option value="have">가입·신청함</option><option value="no">해당 없음</option></select></div></div>`}).join('')||'<p class="mut">조건에 맞는 항목이 없어요.</p>';
+  $$('#yCards select[data-ym]').forEach(sel=>{sel.value=M[sel.dataset.ym]||'';sel.addEventListener('change',()=>{const m=yMine(); if(sel.value)m[sel.dataset.ym]=sel.value; else delete m[sel.dataset.ym]; store.set('ymine',m); renderYouth();});});
+  yCalc();
+}
+function yCalc(){ const m=Math.max(0,Math.min(50,+$('#ycM').value||0))*1e4, t=+$('#ycT').value, r=(+$('#ycR').value||0)/100, n=36;
+  const prin=m*n, gov=prin*t, intr=m*r*(n*(n+1)/2)/12, tot=prin+gov+intr, f=v=>(v/1e4).toLocaleString('ko-KR',{maximumFractionDigits:0})+'만';
+  $('#ycOut').innerHTML=[['원금',f(prin)],['정부 기여금',f(gov)],['이자(어림)',f(intr)],['만기 합계',f(tot)]].map(([a,b])=>`<div class="stat"><small>${a}</small><b>${b}</b></div>`).join(''); }
 function showPage(p){
   page=p;$$('.page').forEach(s=>s.hidden=s.id!=='pg-'+p);
   $$('.side button').forEach(b=>b.classList.toggle('on',p==='terminal'&&S.market==='stock'?b.dataset.pg==='stock':b.dataset.pg===p));
@@ -639,6 +786,7 @@ function showPage(p){
   if(p==='coin')loadDash();
   if(p==='stock')kLoad();
   if(p==='estate')reLoad();
+  if(p==='youth')renderYouth();
   if(p==='analysis')runAnalysis();
   if(p==='vault')showVault(store.get('vt','journal'));
   if(p==='terminal'){$('#c_contract').value=S.contract;calc()}
