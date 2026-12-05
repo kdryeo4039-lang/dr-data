@@ -426,7 +426,7 @@ async function gate(path) {   // Gate가 잠깐 막으면(429·5xx) 1.5초·4초
   }
 }
 async function lastPrice(c) { const t = await gate(`tickers?contract=${c}`); return +t[0].last; }
-const bars = j => j.map(k => ({ t: +k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +(k.sum || k.v || 0) })).sort((a, b) => a.t - b.t);
+const bars = j => j.map(k => ({ t: +k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +(k.v || k.sum || 0) })).sort((a, b) => a.t - b.t);
 async function market(c) {
   const [h1, h4, d1, info, last] = await Promise.all([gate(`candlesticks?contract=${c}&interval=1h&limit=400`), gate(`candlesticks?contract=${c}&interval=4h&limit=600`), gate(`candlesticks?contract=${c}&interval=1d&limit=1000`), gate(`contracts/${c}`), lastPrice(c)]);
   const H = bars(h1), H4 = bars(h4), D = bars(d1), core = coreState(D);

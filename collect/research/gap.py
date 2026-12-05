@@ -1,4 +1,4 @@
-"""강사 실제 매매 vs 봇(같은 멤버방 자리) — 건당 R 차이가 어디서 나나. R 단위는 둘 다 '우리 4H 스윙 손절' 기준."""
+"""강사 실제 매매 vs 봇(같은 멤버방 자리) — 건당 R 차이가 어디서 나나. 주의(2026-12-05 검수): 강사 쪽 swing.SL은 1% 버퍼 없는 좁은 손절이라 봇(4H 스윙+1%)과 R 단위가 다름 → 이 스크립트의 강사 R은 3~5배 부풀려짐. 봇과 같은 손절로 다시 계산하면 강사 +0.73R(누락 손절 포함 +0.45R), 강사 진입+봇 익절 +0.92R."""
 import json, os, datetime as dt, statistics as st
 DD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data"); OD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'out')
 K = dt.timezone(dt.timedelta(hours=9)); FM, FT = 0.0002, 0.0005
@@ -17,7 +17,10 @@ def plan(E, SL, d, i0, maxh=240):          # 봇 익절 규칙: 2R 절반 → �
     for j in range(i0, min(len(H), i0 + maxh)):
         o, h, l, c = H[j][1:5]
         if (l <= sl) if d > 0 else (h >= sl): return R + left * ((sl - E) * d - FT * E - FT * sl) / ru
-        if not k and ((h >= t1) if d > 0 else (l <= t1)): R += .5 * ((t1 - E) * d - FT * E - FM * t1) / ru; left = .5; sl = E; k = 1
+        if not k and ((h >= t1) if d > 0 else (l <= t1)):
+            R += .5 * ((t1 - E) * d - FT * E - FM * t1) / ru; left = .5; sl = E; k = 1
+            if (l <= E) if d > 0 else (h >= E): return R + left * (-FT * E - FT * E) / ru   # 같은 봉 본절 (보수적)
+            continue
         if k and ((h >= t2) if d > 0 else (l <= t2)): return R + .5 * ((t2 - E) * d - FT * E - FM * t2) / ru
     c = H[min(len(H), i0 + maxh) - 1][4]; return R + left * ((c - E) * d - FT * E - FT * c) / ru
 S = []

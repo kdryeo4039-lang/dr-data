@@ -36,7 +36,9 @@ def run(E, SL, sd, i0, mode, aligned=True, maxh=24*90):
         o, h, l, c = H[j][1:5]
         if (l <= sl) if d > 0 else (h >= sl): return R + left * ((sl - E) * d - FT * E - FT * sl) / ru
         if not k:
-            if (h >= t1) if d > 0 else (l <= t1): R += .5 * ((t1 - E) * d - FT * E - FM * t1) / ru; left = .5; sl = E; k = 1
+            if (h >= t1) if d > 0 else (l <= t1):
+                R += .5 * ((t1 - E) * d - FT * E - FM * t1) / ru; left = .5; sl = E; k = 1
+                if (l <= E) if d > 0 else (h >= E): return R + left * (-FT * E - FT * E) / ru   # 같은 봉 본절 (보수적)
             continue
         tgt = {'4R': 4, '6R': 6, '8R': 8}.get(m)
         if tgt:
@@ -45,7 +47,7 @@ def run(E, SL, sd, i0, mode, aligned=True, maxh=24*90):
             continue
         ex = False
         if m == '1H 녹색선': ex = (c < S1[j]) if d > 0 else (c > S1[j])
-        elif m == '4H 녹색선':
+        elif m == '4H 녹색선' and (H[j][0] + 3600) % 14400 == 0:   # 4H 마감 시각에만 판정
             v = S4at.get(H[j][0] + 3600)
             ex = v is not None and ((v[0] < v[1]) if d > 0 else (v[0] > v[1]))
         elif m == '반대 CPR': ex = cpr(j, '숏' if d > 0 else '롱')

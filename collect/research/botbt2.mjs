@@ -62,7 +62,7 @@ function run({ entry, closeExit }) {
       if (z.st === 'done' || z.exp <= b.t + 3600 || z.t > b.t) continue;
       const s = d(z), touched = s > 0 ? b.l <= z.hi : b.h >= z.lo;
       const edge = s > 0 ? z.hi : z.lo, dist = Math.abs(b.c - edge) / b.c * 100;
-      const live = Z.filter(x => x.st !== 'done');
+      const live = Z.filter(x => x.st !== 'done' && x.exp > b.t + 3600);
       if (entry === 'limit' && !z.near && (dist <= CFG.near || touched)) {
         z.near = true; const m = mkAt(i);
         if (CFG.ctr === 'block' && !m.allow.includes(z.sd)) continue;
@@ -92,6 +92,9 @@ function run({ entry, closeExit }) {
       }
     }
   }
+  { const lastB = H[H.length - 1];
+    for (const p of pos.filter(p => !p.done)) { const s = p.sd === '롱' ? 1 : -1;
+      p.R += p.left * ((lastB.c - p.E) * s - p.fe * p.E - FT * lastB.c) / p.lossU; p.left = 0; p.done = true; p.xT = lastB.t + 3600; p.why = '미청산(MTM)'; trades.push(p); } }
   return { trades, zones: id, pass };
 }
 function stats(T) {
