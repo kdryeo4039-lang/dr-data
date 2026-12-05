@@ -82,7 +82,7 @@ def med(a):
 def agg_month(code, ym):
     sale_raw = fetch("RTMSDataSvcAptTrade", code, ym)
     rent_raw = fetch("RTMSDataSvcAptRent", code, ym)
-    sales, deals = [], []
+    sales, deals, cxs = [], [], {}
     for it in sale_raw:
         if tag(it, "cdealType") in ("O", "Y"):
             continue
@@ -90,6 +90,7 @@ def agg_month(code, ym):
         if not a or not ar:
             continue
         sales.append((a, ar))
+        cxs.setdefault(f"{tag(it, 'aptNm')}|{tag(it, 'umdNm')}|{round(ar)}", []).append(a / ar)
         deals.append({"apt": tag(it, "aptNm"), "dong": tag(it, "umdNm"), "amt": a, "ar": ar, "fl": tag(it, "floor"), "by": tag(it, "buildYear"),
                       "d": f"{tag(it, 'dealYear')}-{int(tag(it, 'dealMonth') or 0):02d}-{int(tag(it, 'dealDay') or 0):02d}"})
     jeon, wol, rr, rr_n = [], 0, 0, 0
@@ -113,16 +114,47 @@ def agg_month(code, ym):
             "jr": round(j85 / s85 * 100, 1) if s85 and j85 else None,
             "gap": round(s85 - j85) if s85 and j85 else None,
             "wolShare": round(wol / rentN * 100, 1) if rentN else None,
-            "rrShare": round(rr / rentN * 100, 1) if rentN and rr_n else None}, deals
+            "rrShare": round(rr / rentN * 100, 1) if rentN and rr_n else None,
+            "cx": {k: [round(st.median(v), 1), len(v)] for k, v in cxs.items()}}, deals
 
+
+
+def same_complex(code, ms, cache, min_pairs=5):
+    """같은 단지·같은 면적(1㎡ 단위) 끼리만 비교한 가격 변화율.
+    q: 달마다 '최근 3개월 vs 그 앞 3개월' 변화율 / y: '최근 3개월 vs 1년 전 같은 3개월'.
+    이번 달은 신고가 덜 들어와서 빼고, 지난달까지로 계산."""
+    def win(idx):   # ms는 최신순. idx 묶음의 단지별 ㎡당 가격(거래 수 가중 중앙에 가깝게: 달별 중앙값들의 중앙값)
+        acc = {}
+        for i in idx:
+            if i >= len(ms):
+                return None
+            c = cache.get(f"{code}-{ms[i]}")
+            if not c or "cx" not in c:
+                return None
+            for k, (v, nn) in c["cx"].items():
+                acc.setdefault(k, []).extend([v] * min(nn, 3))
+        return {k: st.median(v) for k, v in acc.items()}
+
+    def chg(a, b):
+        if a is None or b is None:
+            return None
+        r = [a[k] / b[k] for k in a.keys() & b.keys() if b[k]]
+        return {"chg": round((st.median(r) - 1) * 100, 1), "n": len(r)} if len(r) >= min_pairs else None
+    q = []
+    for e in range(6, 0, -1):            # 끝 달: ms[e] (e=1이 지난달). 앞 6개 달 흐름
+        x = chg(win([e, e + 1, e + 2]), win([e + 3, e + 4, e + 5]))
+        if x:
+            q.append({"ym": ms[e], **x})
+    y = chg(win([1, 2, 3]), win([13, 14, 15]))
+    return {"q": q, "y": y}
 
 def regions():
     from concurrent.futures import ThreadPoolExecutor
     cache = (load("state/re_cache.json", {}) or {}).get("c", {})
-    ms = months(13)
+    ms = months(16)
     fresh = set(ms[:2])  # 이번 달·지난 달은 신고가 계속 들어와서 매번 새로
     t0 = time.time()
-    todo = [(code, ym) for _, _, code in REGIONS for ym in ms if f"{code}-{ym}" not in cache or ym in fresh]
+    todo = [(code, ym) for _, _, code in REGIONS for ym in ms if f"{code}-{ym}" not in cache or ym in fresh or "cx" not in cache[f"{code}-{ym}"]]
     print("받을 지역·월", len(todo))
     deals_by = {}
 
@@ -147,10 +179,11 @@ def regions():
     os.makedirs(os.path.join(DATA, "re"), exist_ok=True)
     for grp, name, code in REGIONS:
         series, recent = [], []
-        for ym in reversed(ms):
+        for ym in reversed(ms[:13]):
             key = f"{code}-{ym}"
             if key in cache:
-                series.append({"ym": ym, **cache[key]})
+                series.append({"ym": ym, **{k: v for k, v in cache[key].items() if k != "cx"}})
+        sx = same_complex(code, ms, cache)
         recent = deals_by.get(code, [])
         if recent:
             recent.sort(key=lambda d: d["d"], reverse=True)
@@ -174,10 +207,13 @@ def regions():
                             "peak": round((last3s / peak - 1) * 100, 1) if last3s and peak else None,
                             "gap": round(last3s - last3j) if last3s and last3j else None,
                             "n3": sum(x.get("n") or 0 for x in series[-4:-1]),
-                            "wol": series[-2].get("wolShare") if len(series) > 1 else None, "rr": series[-2].get("rrShare") if len(series) > 1 else None}})
+                            "wol": series[-2].get("wolShare") if len(series) > 1 else None, "rr": series[-2].get("rrShare") if len(series) > 1 else None,
+                            "cxQ": sx["q"][-1]["chg"] if sx["q"] else None, "cxQn": sx["q"][-1]["n"] if sx["q"] else None,
+                            "cxY": sx["y"]["chg"] if sx["y"] else None, "cxYn": sx["y"]["n"] if sx["y"] else None},
+                    "cxSeries": sx["q"]})
         print("ok", name, len(series))
     save("state/re_cache.json", {"c": cache})
-    save("estate.json", {"regions": out, "note": "전용 60~85㎡ 기준 3개월 중위가. 지수가 아니라 실거래 중위가로 계산"})
+    save("estate.json", {"regions": out, "note": "전용 60~85㎡ 기준 3개월 중위가. 지수가 아니라 실거래 중위가로 계산. cxQ/cxY = 같은 단지·같은 면적끼리 비교한 3개월/1년 변화율(중앙값, ㎡당 가격)"})
 
 
 def subscribe():

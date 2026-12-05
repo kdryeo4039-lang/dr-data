@@ -2364,13 +2364,14 @@ $('#reList').addEventListener('click',e=>{const r=e.target.closest('[data-re]');
 function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.regions[0];if(!r)return;RE2.sel=r.code;const m=r.now;
   $('#reTitle').innerHTML=`${esc(r.grp)} ${esc(r.name)} <small class="mut">${r.code}</small>`;
   let line,cls;
-  if(m.j6!=null&&m.s6!=null){
-    if(m.s6<-1&&m.j6<-1){line=[`매매 ${sgn(m.s6,1)}% · 전세 ${sgn(m.j6,1)}% — 둘 다 빠지는 중`,m.s6<m.j6?'매매가 더 빠짐 — 바닥 확인 전, 서두를 이유 없음':'전세가 더 빠짐 — 실수요도 약한 구간'];cls='bad'}
-    else if(m.j6>m.s6+1){line=[`전세 ${sgn(m.j6,1)}%가 매매 ${sgn(m.s6,1)}%를 앞섬 — 실수요가 먼저 도는 중`,'전세가 먼저 오르면 갭이 줄어 매수 문턱이 낮아짐 — 매수 쪽이 유리해지는 국면'];cls='ok'}
-    else if(m.s6>m.j6+1){line=[`매매 ${sgn(m.s6,1)}%가 전세 ${sgn(m.j6,1)}%를 앞섬 — 기대가 먼저 들어가는 중`,'매매만 오르면 갭이 벌어짐 — 실수요가 따라오는지 확인할 구간'];cls='warn'}
-    else{line=[`매매 ${sgn(m.s6,1)}% · 전세 ${sgn(m.j6,1)}% — 비슷하게 움직임`,'뚜렷한 쏠림 없음'];cls=''}}
+  const sQ=m.cxQ!=null?m.cxQ:m.s6, sL=m.cxQ!=null?'매매(같은 단지)':'매매';
+  if(m.j6!=null&&sQ!=null){
+    if(sQ<-1&&m.j6<-1){line=[`${sL} ${sgn(sQ,1)}% · 전세 ${sgn(m.j6,1)}% — 둘 다 빠지는 중`,sQ<m.j6?'매매가 더 빠짐 — 바닥 확인 전, 서두를 이유 없음':'전세가 더 빠짐 — 실수요도 약한 구간'];cls='bad'}
+    else if(m.j6>sQ+1){line=[`전세 ${sgn(m.j6,1)}%가 ${sL} ${sgn(sQ,1)}%를 앞섬 — 실수요가 먼저 도는 중`,'전세가 먼저 오르면 갭이 줄어 매수 문턱이 낮아짐 — 매수 쪽이 유리해지는 국면'];cls='ok'}
+    else if(sQ>m.j6+1){line=[`${sL} ${sgn(sQ,1)}%가 전세 ${sgn(m.j6,1)}%를 앞섬 — 기대가 먼저 들어가는 중`,'매매만 오르면 갭이 벌어짐 — 실수요가 따라오는지 확인할 구간'];cls='warn'}
+    else{line=[`${sL} ${sgn(sQ,1)}% · 전세 ${sgn(m.j6,1)}% — 비슷하게 움직임`,'뚜렷한 쏠림 없음'];cls=''}}
   $('#reNow').innerHTML='<p class="mut" style="margin:0 0 6px;font-size:13px">오늘 이것부터 보면 됩니다 · 최근 3개월 vs 그 전 3개월</p>'+(line?`<div class="kline ${cls}"><small>흐름</small><b>${esc(line[0])}</b><span>→ ${esc(line[1])}</span></div>`:'<p class="mut">거래가 적어 비교가 어려워요</p>');
-  $('#reStats2').innerHTML=[['전세가율',m.jr!=null?m.jr+'%':'–',m.jrChg!=null?`1년 ${m.jrChg>0?'+':''}${m.jrChg}%p`:''],['매매 6개월',m.s6!=null?sgn(m.s6,1)+'%':'–','3개월 중위가 기준'],['전세 6개월',m.j6!=null?sgn(m.j6,1)+'%':'–',''],
+  $('#reStats2').innerHTML=[['같은 단지 3개월',m.cxQ!=null?sgn(m.cxQ,1)+'%':'–',m.cxQn?`단지 ${m.cxQn}곳 비교 · 직전 3개월 대비`:'비교할 단지 부족'],['같은 단지 1년',m.cxY!=null?sgn(m.cxY,1)+'%':'–',m.cxYn?`단지 ${m.cxYn}곳 비교`:'1년치 수집 중'],['전세가율',m.jr!=null?m.jr+'%':'–',m.jrChg!=null?`1년 ${m.jrChg>0?'+':''}${m.jrChg}%p`:''],['매매 6개월 (참고)',m.s6!=null?sgn(m.s6,1)+'%':'–','중위가 — 단지 구성 따라 출렁임'],['전세 6개월',m.j6!=null?sgn(m.j6,1)+'%':'–',''],
     ['매매 중위가',ek(m.s85),'60~85㎡'],['전세 중위가',ek(m.j85),'60~85㎡'],['갭 중위값',ek(m.gap),'매매 − 전세'],['1년 고점 대비',m.peak!=null?sgn(m.peak,1)+'%':'–','3개월 중위가'],
     ['최근 3개월 거래',m.n3!=null?m.n3.toLocaleString()+'건':'–','이번 달 제외'],['월세 비중',m.wol!=null?m.wol+'%':'–','지난달 임대차'],['갱신요구권',m.rr!=null?m.rr+'%':'–','지난달 임대차 중 사용']]
     .map(([a,v,c])=>`<div class="stat"><small>${a}</small><b class="${/^[+-]/.test(String(v))?(String(v)[0]==='+'?'up':'dn'):''}">${v}</b><small>${esc(c)}</small></div>`).join('');
