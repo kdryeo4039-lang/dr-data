@@ -7,8 +7,8 @@
 
 비밀 값 (GitHub Secrets)
   TG_API_ID, TG_API_HASH, TG_SESSION  : 로그인 (login_local.py로 만든 것)
-  TG_SRC     : 멤버방 ID (예: -100123...)
-  TG_FROM    : 강사 글쓴이 ID (쉼표로 여러 개 가능, 비우면 글쓴이 안 가림)
+  TG_SRC     : 방 ID, 쉼표로 여러 개 (예: 정식멤버방,EP 커뮤니티)
+  TG_FROM    : 강사 글쓴이 ID (쉼표로 여러 개 가능, 비우면 글쓴이 안 가림). 방 이름으로 쓴 글은 그 방 ID가 글쓴이 ID
   TG_TOPIC   : 종합분석 토픽 ID (비우면 토픽 안 가림)
   TG_MATCH   : 글에 이 정규식이 있어야 전달 (기본 '종합\\s*분석')
   TG_BOT_TOKEN, TG_CHAT : 문제 생겼을 때 봇으로 나에게 알림 (봇 토큰은 Cloudflare에 넣은 것과 같은 값)
@@ -47,7 +47,6 @@ def topic_of(m):
 async def main():
     os.makedirs('relay_state', exist_ok=True)
     st = json.load(open(ST)) if os.path.exists(ST) else {}
-    src = int(E('TG_SRC'))
     frm = {int(x) for x in (E('TG_FROM') or '').replace(' ', '').split(',') if x}
     top = int(E('TG_TOPIC')) if E('TG_TOPIC') else None
     pat = re.compile(E('TG_MATCH') or r'종합\s*분석')
@@ -66,37 +65,34 @@ async def main():
                'login_local.py로 다시 로그인해서 GitHub 비밀 값 TG_SESSION을 바꿔 주세요. 그 전까지는 종합분석을 손으로 전달하세요.')
         print('세션 끊김'); sys.exit(1)
 
-    last = st.get('last')
-    if last is None:   # 처음 실행: 지금까지 글은 건너뛰고 기준점만 잡음 (옛 글이 한꺼번에 몰려가지 않게)
-        msgs = await client.get_messages(src, limit=1)
-        st['last'] = msgs[0].id if msgs else 0
-        json.dump(st, open(ST, 'w'))
-        print('기준점 저장 (처음 실행)')
-        return
-
-    new = []
-    async for m in client.iter_messages(src, min_id=last, reverse=True, limit=200):
-        new.append(m)
-    sent = 0
-    bot = bot_username() if new else None
-    for m in new:
-        st['last'] = max(st['last'], m.id)
-        text = (m.message or '').strip()
-        if not text:
+    await client.get_dialogs()   # 방 ID로 찾을 수 있게 목록을 한 번 받아 둠
+    srcs = [int(x) for x in E('TG_SRC').replace(' ', '').split(',') if x]
+    last = st.setdefault('last', {})
+    if isinstance(last, int):
+        last = st['last'] = {}
+    total, sent, bot = 0, 0, None
+    for src in srcs:
+        k = str(src)
+        if k not in last:   # 이 방 처음: 지금까지 글은 건너뛰고 기준점만 잡음 (옛 글이 한꺼번에 몰려가지 않게)
+            msgs = await client.get_messages(src, limit=1)
+            last[k] = msgs[0].id if msgs else 0
+            print('기준점 저장 (처음 보는 방)')
             continue
-        if frm and m.sender_id not in frm:
-            continue
-        if top is not None and topic_of(m) != top:
-            continue
-        if not pat.search(text):
-            continue
-        for i in range(0, len(text), 4000):   # 텔레그램 한 메시지 4096자 제한
-            await client.send_message(bot, text[i:i + 4000])
-        sent += 1
-        await asyncio.sleep(2)
+        new = [m async for m in client.iter_messages(src, min_id=last[k], reverse=True, limit=200)]
+        total += len(new)
+        for m in new:
+            last[k] = max(last[k], m.id)
+            text = (m.message or '').strip()
+            if not text or (frm and m.sender_id not in frm) or (top is not None and topic_of(m) != top) or not pat.search(text):
+                continue
+            bot = bot or bot_username()
+            for i in range(0, len(text), 4000):   # 텔레그램 한 메시지 4096자 제한
+                await client.send_message(bot, text[i:i + 4000])
+            sent += 1
+            await asyncio.sleep(2)
     json.dump(st, open(ST, 'w'))
     await client.disconnect()
-    print(f'새 글 {len(new)}개 확인, 전달 {sent}개')
+    print(f'새 글 {total}개 확인, 전달 {sent}개')
 
 
 asyncio.run(main())
