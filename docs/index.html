@@ -546,6 +546,13 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
         <small class="mut">마지막 종가 100 기준 가격 · 진입은 다음 주 시가</small>
         <button class="btn pri" id="blGo">제출하고 공개</button>
       </div>
+      <div class="row" style="margin-top:8px;gap:10px">
+        <button class="btn" id="blCopy" title="종목·날짜 없이 가격만 복사">Claude용 문제 복사</button>
+        <label>Claude 판단 <select id="blCDec"><option value="">안 함</option><option value="long">롱</option><option value="short">숏</option><option value="wait">관망</option></select></label>
+        <label>손절 <input id="blCSl" type="number" step="0.5" style="width:80px"></label>
+        <label>목표 <input id="blCTp" type="number" step="0.5" style="width:80px"></label>
+        <small class="mut">복사한 문제를 Claude에게 붙여넣고, 받은 답을 여기 적은 뒤 제출</small>
+      </div>
       <div id="blRes" style="margin-top:10px"></div>
     </div>
     <div class="card"><h2>내 기록</h2><div class="dgrid kstats" id="blStats"></div><div style="overflow:auto;max-height:380px;margin-top:8px"><table class="tbl" id="blTbl"></table></div>
@@ -687,7 +694,7 @@ function blDraw(reveal){ const c=BL.cur, rows=BL.data[c.tk].s, base=rows[c.i][4]
   BL.lines.push(BL.ser.createPriceLine({price:100,color:'#f0b429',lineWidth:1,lineStyle:1,title:'지금'}));
   BL.ser.setMarkers(reveal?[{time:bars[pa.length-1].time,position:'aboveBar',shape:'arrowDown',color:'#f0b429',text:'판단 시점'}]:[]);
   BL.chart.timeScale().fitContent(); }
-function blNew(){ const c=blPick(); if(!c){ $('#blRes').innerHTML='<p class="mut">안 쓴 그룹·연도 조합이 없어요.</p>'; return;} BL.cur=c; BL.done=false; $('#blSl').value=''; $('#blTp').value=''; $('#blWave').value=''; $('#blRes').innerHTML=''; blDraw(false); }
+function blNew(){ const c=blPick(); if(!c){ $('#blRes').innerHTML='<p class="mut">안 쓴 그룹·연도 조합이 없어요.</p>'; return;} BL.cur=c; BL.done=false; $('#blSl').value=''; $('#blTp').value=''; $('#blCDec').value=''; $('#blCSl').value=''; $('#blCTp').value=''; $('#blWave').value=''; $('#blRes').innerHTML=''; blDraw(false); }
 function blSim(rows,i,dir,sl,tp,base){ // dir 1 롱 / -1 숏, 가격은 원래 단위
   const e=rows[i+1][1], risk=dir>0?e-sl:sl-e; if(!(risk>0)) return null;
   for(let k=i+1;k<Math.min(rows.length,i+53);k++){ const [d,o,h,l,c]=rows[k];
@@ -701,23 +708,30 @@ function blGo(){ if(!BL.cur||BL.done) return; const c=BL.cur, rows=BL.data[c.tk]
     if(tp&&(dir>0?tp<=100:tp>=100)){ toast('목표 가격을 진입 방향 쪽에 적어주세요'); return; }
     r=blSim(rows,c.i,dir,sl/100*base,tp?tp/100*base:0,base);
     const e=rows[c.i+1][1]/base*100; const oSl=2*e-sl, oTp=tp?2*e-tp:0; opp=blSim(rows,c.i,-dir,oSl/100*base,oTp?oTp/100*base:0,base); }
+  const cdec=$('#blCDec').value, csl=+$('#blCSl').value, ctp=+$('#blCTp').value; let cr=null;
+  if(cdec&&cdec!=='wait'){ const d2=cdec==='long'?1:-1; if(csl&&(d2>0?csl<100:csl>100)&&(!ctp||(d2>0?ctp>100:ctp<100))) cr=blSim(rows,c.i,d2,csl/100*base,ctp?ctp/100*base:0,base); else { toast('Claude 손절·목표 방향을 확인해주세요'); return; } }
   const fut=rows.slice(c.i+1,c.i+53), mx=Math.max(...fut.map(x=>x[2]))/base*100-100, mn=Math.min(...fut.map(x=>x[3]))/base*100-100, end=fut.at(-1)[4]/base*100-100;
-  const rec={t:c.tk,g:c.g,d:String(c.d),dec,wave,sl,tp,R:r?+r.R.toFixed(2):null,how:r?r.how:'',opp:opp?+opp.R.toFixed(2):null,end:+end.toFixed(1),mx:+mx.toFixed(1),mn:+mn.toFixed(1),at:Date.now()};
+  const rec={t:c.tk,g:c.g,d:String(c.d),dec,wave,sl,tp,R:r?+r.R.toFixed(2):null,how:r?r.how:'',opp:opp?+opp.R.toFixed(2):null,cdec:cdec||null,cR:cr?+cr.R.toFixed(2):(cdec==='wait'?0:null),end:+end.toFixed(1),mx:+mx.toFixed(1),mn:+mn.toFixed(1),at:Date.now()};
   const all=blRecs(); all.push(rec); store.set('blind',all); BL.done=true; blDraw(true);
   const dd=`${rec.d.slice(0,4)}-${rec.d.slice(4,6)}-${rec.d.slice(6)}`;
   $('#blRes').innerHTML=`<div class="stats" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">
    <div class="stat"><small>정체</small><b>${esc(c.tk)} · ${dd}</b></div>
    <div class="stat"><small>결과</small><b>${dec==='wait'?'관망':(rec.R>0?'+':'')+rec.R+'R ('+rec.how+')'}</b></div>
+   ${rec.cdec?`<div class="stat"><small>Claude</small><b>${{long:'롱',short:'숏',wait:'관망'}[rec.cdec]} ${rec.cdec==='wait'?'':(rec.cR>0?'+':'')+rec.cR+'R'}</b></div>`:''}
    <div class="stat"><small>반대로 했다면</small><b>${rec.opp==null?'–':(rec.opp>0?'+':'')+rec.opp+'R'}</b></div>
    <div class="stat"><small>다음 1년</small><b>끝 ${rec.end>0?'+':''}${rec.end}% · 최고 +${rec.mx}% · 최저 ${rec.mn}%</b></div></div>
    <button class="btn" id="blNext" style="margin-top:8px">다음 문제</button>`;
   $('#blNext').addEventListener('click',blNew); blStats(); }
 function blStats(){ const a=blRecs(); const tr=a.filter(r=>r.R!=null), avg=x=>x.length?(x.reduce((p,q)=>p+q,0)/x.length).toFixed(2):'–';
-  const st=[['문제 수',a.length],['매매한 문제',tr.length],['내 평균 R',avg(tr.map(r=>r.R))],['반대 방향 평균 R',avg(tr.filter(r=>r.opp!=null).map(r=>r.opp))],['승률',tr.length?Math.round(tr.filter(r=>r.R>0).length/tr.length*100)+'%':'–'],['관망 뒤 1년 평균 변동',avg(a.filter(r=>r.dec==='wait').map(r=>Math.max(r.mx,-r.mn)))+'%']];
+  const st=[['문제 수',a.length],['매매한 문제',tr.length],['내 평균 R',avg(tr.map(r=>r.R))],['반대 방향 평균 R',avg(tr.filter(r=>r.opp!=null).map(r=>r.opp))],['승률',tr.length?Math.round(tr.filter(r=>r.R>0).length/tr.length*100)+'%':'–'],['같은 문제: 나 vs Claude',(()=>{const b=a.filter(r=>r.cdec);if(!b.length)return '–';const me=b.map(r=>r.R??0),cl=b.map(r=>r.cR??0);return avg(me)+' vs '+avg(cl)+'R ('+b.length+'개)'})()],['관망 뒤 1년 평균 변동',avg(a.filter(r=>r.dec==='wait').map(r=>Math.max(r.mx,-r.mn)))+'%']];
   $('#blStats').innerHTML=st.map(([k,v])=>`<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
-  $('#blTbl').innerHTML='<tr><th>날짜</th><th>종목</th><th>구조</th><th>판단</th><th>결과 R</th><th>반대 R</th><th>다음 1년</th></tr>'+a.slice().reverse().map(r=>`<tr><td>${r.d.slice(0,4)}-${r.d.slice(4,6)}</td><td>${esc(r.t)}</td><td>${esc(r.wave||'')}</td><td>${{long:'롱',short:'숏',wait:'관망'}[r.dec]}</td><td>${r.R==null?'–':r.R}</td><td>${r.opp==null?'–':r.opp}</td><td>${r.end}%</td></tr>`).join(''); }
+  $('#blTbl').innerHTML='<tr><th>날짜</th><th>종목</th><th>구조</th><th>판단</th><th>결과 R</th><th>Claude</th><th>반대 R</th><th>다음 1년</th></tr>'+a.slice().reverse().map(r=>`<tr><td>${r.d.slice(0,4)}-${r.d.slice(4,6)}</td><td>${esc(r.t)}</td><td>${esc(r.wave||'')}</td><td>${{long:'롱',short:'숏',wait:'관망'}[r.dec]}</td><td>${r.R==null?'–':r.R}</td><td>${r.cdec?({long:'롱 ',short:'숏 ',wait:'관망'}[r.cdec]+(r.cdec==='wait'?'':r.cR)):'–'}</td><td>${r.opp==null?'–':r.opp}</td><td>${r.end}%</td></tr>`).join(''); }
 $('#blNew').addEventListener('click',()=>{ if(BL.data) blNew(); });
 $('#blGo').addEventListener('click',blGo);
+$('#blCopy').addEventListener('click',async()=>{ if(!BL.cur) return; const c=BL.cur, rows=BL.data[c.tk].s, base=rows[c.i][4];
+  let past=rows.slice(Math.max(0,c.i-259),c.i+1); if(BL.tf==='m') past=blAgg(past.slice(past.length%4)); const f=v=>+(v/base*100).toPrecision(4);
+  const txt=`블라인드 문제 (${BL.tf==='w'?'주봉':'월봉'} ${past.length}개, 마지막 종가=100, 종목·날짜 비공개)\n판단(롱/숏/관망)·손절·목표를 마지막 종가 100 기준 가격으로 답해줘. 진입은 다음 봉 시가, 최대 1년.\n고가,저가,종가\n`+past.map(r=>f(r[2])+','+f(r[3])+','+f(r[4])).join('\n');
+  try{await navigator.clipboard.writeText(txt);toast('문제를 복사했어요. Claude에게 붙여넣으세요');}catch(e){download('blind.txt',txt,'text/plain');} });
 $('#blLog').addEventListener('change',()=>BL.cur&&blDraw(BL.done));
 ['blSl','blTp'].forEach(id=>$('#'+id).addEventListener('input',()=>BL.cur&&!BL.done&&blDraw(false)));
 $$('#blTf button').forEach(b=>b.addEventListener('click',()=>{BL.tf=b.dataset.tf;store.set('blTf',BL.tf);$$('#blTf button').forEach(x=>x.classList.toggle('on',x===b));BL.cur&&blDraw(BL.done);}));
