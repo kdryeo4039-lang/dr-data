@@ -31,7 +31,7 @@ def main():
         try:
             old = json.load(open(OUT))
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(old['updated'])).days
-            if age < 30:
+            if age < 30 and old.get('v') == 2:
                 print('replay.json 최신', age, '일')
                 return
         except Exception:
@@ -46,7 +46,7 @@ def main():
                 df.columns = [c[0] for c in df.columns]
             df = df.dropna(subset=['Open', 'High', 'Low', 'Close'])
             df = df[(df['High'] > 0) & (df['Low'] > 0)]
-            rows = [[int(i.strftime('%Y%m%d')), sig(r.Open), sig(r.High), sig(r.Low), sig(r.Close)] for i, r in df.iterrows()]
+            rows = [[int(i.strftime('%Y%m%d')), sig(r.Open), sig(r.High), sig(r.Low), sig(r.Close), int(r.Volume) if 'Volume' in df.columns and r.Volume == r.Volume else 0] for i, r in df.iterrows()]
             if len(rows) < 300:
                 print('짧음', t, len(rows)); continue
             res[t] = {'g': g, 's': rows}
@@ -55,7 +55,7 @@ def main():
             print('실패', t, e)
         time.sleep(1)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    json.dump({'updated': datetime.now(timezone.utc).isoformat(), 'data': res}, open(OUT, 'w'), separators=(',', ':'))
+    json.dump({'v': 2, 'updated': datetime.now(timezone.utc).isoformat(), 'data': res}, open(OUT, 'w'), separators=(',', ':'))
     print('저장', len(res), '종목', os.path.getsize(OUT) // 1024, 'KB')
 
 

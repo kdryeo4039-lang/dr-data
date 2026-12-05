@@ -535,7 +535,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
   <div id="vt-blind" hidden>
     <div class="card" style="margin-bottom:12px">
       <div class="row sb"><h2 style="margin:0">블라인드 연습 <small class="mut">종목·날짜를 가린 과거 주봉에서 판단 → 다음 1년 공개 → 채점</small></h2>
-        <span class="row" style="gap:6px"><div class="seg" id="blTf"><button data-tf="w">주봉</button><button data-tf="m">월봉</button></div><label class="ck"><input type="checkbox" id="blLog" checked> 로그</label><button class="btn pri" id="blNew">새 문제</button></span></div>
+        <span class="row" style="gap:6px"><div class="seg" id="blTf"><button data-tf="w">주봉</button><button data-tf="m">월봉</button></div><label class="ck"><input type="checkbox" id="blLog" checked> 로그</label><label class="ck"><input type="checkbox" id="blMa" checked> 이평 20·60·120</label><label class="ck"><input type="checkbox" id="blVol" checked> 거래량</label><button class="btn pri" id="blNew">새 문제</button></span></div>
       <p class="mut" style="font-size:12.5px;margin:6px 0 0">가격은 마지막 봉 종가 = 100으로 바꿔서 보여줘요. 같은 그룹(예: 미국 지수끼리, 코인끼리)·같은 해는 한 번만 나와요. 비슷하게 움직이는 걸 여러 번 맞혀서 점수가 부풀지 않게요.</p>
       <div id="blChart" style="height:460px;margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden"></div>
       <div class="row" style="margin-top:10px;gap:10px">
@@ -681,14 +681,19 @@ function blPick(){ const used=new Set(blRecs().map(r=>r.g+'|'+r.d.slice(0,4))); 
   for(let t=0;t<400;t++){ const tk=ks[Math.floor(Math.random()*ks.length)], o=BL.data[tk], n=o.s.length; if(n<156+53) continue;
     const i=156+Math.floor(Math.random()*(n-156-53)); const d=String(o.s[i][0]); if(used.has(o.g+'|'+d.slice(0,4))) continue; return {tk,g:o.g,i,d}; }
   return null; }
-function blAgg(rows){ if(BL.tf==='w') return rows; const out=[]; for(let i=0;i<rows.length;i+=4){ const g=rows.slice(i,i+4); out.push([g[0][0],g[0][1],Math.max(...g.map(x=>x[2])),Math.min(...g.map(x=>x[3])),g.at(-1)[4]]); } return out; }
+function blAgg(rows){ if(BL.tf==='w') return rows; const out=[]; for(let i=0;i<rows.length;i+=4){ const g=rows.slice(i,i+4); out.push([g[0][0],g[0][1],Math.max(...g.map(x=>x[2])),Math.min(...g.map(x=>x[3])),g.at(-1)[4],g.reduce((p,x)=>p+(x[5]||0),0)]); } return out; }
 function blDraw(reveal){ const c=BL.cur, rows=BL.data[c.tk].s, base=rows[c.i][4]; let past=rows.slice(Math.max(0,c.i-520),c.i+1), fut=reveal?rows.slice(c.i+1,c.i+53):[];
   const toBar=(r,k)=>({time:946857600+k*604800*(BL.tf==='w'?1:4),open:r[1]/base*100,high:r[2]/base*100,low:r[3]/base*100,close:r[4]/base*100});
   // 과거는 끝이 c.i에 맞게 묶음
   const pa=BL.tf==='w'?past:blAgg(past.slice(past.length%4));
   const fa=blAgg(fut); const bars=[...pa.map((r,k)=>toBar(r,k)),...fa.map((r,k)=>Object.assign(toBar(r,pa.length+k),{color:'#5d6576',wickColor:'#5d6576',borderColor:'#5d6576'}))];
-  if(!BL.chart){ BL.chart=LW.createChart($('#blChart'),{autoSize:true,layout:{background:{type:'solid',color:'#0e1014'},textColor:'#8b94a5'},grid:{vertLines:{color:'#181c24'},horzLines:{color:'#181c24'}},rightPriceScale:{borderColor:'#272d38'},timeScale:{visible:false}}); BL.ser=BL.chart.addCandlestickSeries({upColor:'#f0525e',borderUpColor:'#f0525e',wickUpColor:'#f0525e',downColor:'#3d82f6',borderDownColor:'#3d82f6',wickDownColor:'#3d82f6'}); }
-  BL.chart.priceScale('right').applyOptions({mode:$('#blLog').checked?1:0}); BL.ser.setData(bars);
+  if(!BL.chart){ BL.chart=LW.createChart($('#blChart'),{autoSize:true,layout:{background:{type:'solid',color:'#0e1014'},textColor:'#8b94a5'},grid:{vertLines:{color:'#181c24'},horzLines:{color:'#181c24'}},rightPriceScale:{borderColor:'#272d38'},timeScale:{visible:false}}); BL.ser=BL.chart.addCandlestickSeries({upColor:'#f0525e',borderUpColor:'#f0525e',wickUpColor:'#f0525e',downColor:'#3d82f6',borderDownColor:'#3d82f6',wickDownColor:'#3d82f6'});
+    BL.ma=[['#f0b429',20],['#2fbf71',60],['#b07cff',120]].map(([c,n])=>({n,s:BL.chart.addLineSeries({color:c,lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false})}));
+    BL.vol=BL.chart.addHistogramSeries({priceScaleId:'vol',priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false}); BL.chart.priceScale('vol').applyOptions({scaleMargins:{top:0.82,bottom:0}}); }
+  BL.chart.priceScale('right').applyOptions({mode:$('#blLog').checked?1:0,scaleMargins:{top:0.05,bottom:$('#blVol').checked?0.2:0.05}}); BL.ser.setData(bars);
+  const rawAll=[...pa,...fa], cl=bars.map(b=>b.close);
+  BL.ma.forEach(m=>{ if(!$('#blMa').checked){m.s.setData([]);return;} const k=2/(m.n+1); let e=null; const d=[]; cl.forEach((c,j)=>{ e=e==null?c:c*k+e*(1-k); if(j>=m.n-1) d.push({time:bars[j].time,value:e}); }); m.s.setData(d); });
+  BL.vol.setData($('#blVol').checked?rawAll.map((r,j)=>({time:bars[j].time,value:r[5]||0,color:j>=pa.length?'#3a4252':(r[4]>=r[1]?'rgba(240,82,94,.5)':'rgba(61,130,246,.5)')})):[]);
   BL.lines.forEach(l=>BL.ser.removePriceLine(l)); BL.lines=[]; const sl=+$('#blSl').value, tp=+$('#blTp').value;
   if(sl) BL.lines.push(BL.ser.createPriceLine({price:sl,color:'#ff6b6b',lineWidth:1,lineStyle:2,title:'손절'})); if(tp) BL.lines.push(BL.ser.createPriceLine({price:tp,color:'#2fbf71',lineWidth:1,lineStyle:2,title:'목표'}));
   BL.lines.push(BL.ser.createPriceLine({price:100,color:'#f0b429',lineWidth:1,lineStyle:1,title:'지금'}));
@@ -730,9 +735,10 @@ $('#blNew').addEventListener('click',()=>{ if(BL.data) blNew(); });
 $('#blGo').addEventListener('click',blGo);
 $('#blCopy').addEventListener('click',async()=>{ if(!BL.cur) return; const c=BL.cur, rows=BL.data[c.tk].s, base=rows[c.i][4];
   let past=rows.slice(Math.max(0,c.i-259),c.i+1); if(BL.tf==='m') past=blAgg(past.slice(past.length%4)); const f=v=>+(v/base*100).toPrecision(4);
-  const txt=`블라인드 문제 (${BL.tf==='w'?'주봉':'월봉'} ${past.length}개, 마지막 종가=100, 종목·날짜 비공개)\n판단(롱/숏/관망)·손절·목표를 마지막 종가 100 기준 가격으로 답해줘. 진입은 다음 봉 시가, 최대 1년.\n고가,저가,종가\n`+past.map(r=>f(r[2])+','+f(r[3])+','+f(r[4])).join('\n');
+  const txt=`블라인드 문제 (${BL.tf==='w'?'주봉':'월봉'} ${past.length}개, 마지막 종가=100, 종목·날짜 비공개)\n판단(롱/숏/관망)·손절·목표를 마지막 종가 100 기준 가격으로 답해줘. 진입은 다음 봉 시가, 최대 1년.\n고가,저가,종가,거래량(최근 평균=100)\n`+(()=>{const vs=past.map(r=>r[5]||0),va=vs.slice(-52).reduce((p,q)=>p+q,0)/Math.max(1,Math.min(52,vs.length))||1;return past.map(r=>f(r[2])+','+f(r[3])+','+f(r[4])+','+Math.round((r[5]||0)/va*100)).join('\n')})();
   try{await navigator.clipboard.writeText(txt);toast('문제를 복사했어요. Claude에게 붙여넣으세요');}catch(e){download('blind.txt',txt,'text/plain');} });
 $('#blLog').addEventListener('change',()=>BL.cur&&blDraw(BL.done));
+['blMa','blVol'].forEach(id=>$('#'+id).addEventListener('change',()=>BL.cur&&blDraw(BL.done)));
 ['blSl','blTp'].forEach(id=>$('#'+id).addEventListener('input',()=>BL.cur&&!BL.done&&blDraw(false)));
 $$('#blTf button').forEach(b=>b.addEventListener('click',()=>{BL.tf=b.dataset.tf;store.set('blTf',BL.tf);$$('#blTf button').forEach(x=>x.classList.toggle('on',x===b));BL.cur&&blDraw(BL.done);}));
 function fmt(n,d=2){return isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:d}):'–'}
