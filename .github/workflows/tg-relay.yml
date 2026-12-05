@@ -1,0 +1,53 @@
+name: tg-relay
+# 강사 종합분석 자동 전달 (유저봇) — 10분마다. 비밀 값이 없으면 아무것도 안 하고 끝남.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: tg-relay
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 비밀 값 확인
+        id: chk
+        env:
+          S: ${{ secrets.TG_SESSION }}
+        run: if [ -n "$S" ]; then echo "ok=1" >> $GITHUB_OUTPUT; else echo "TG_SESSION 없음 — 건너뜀"; fi
+      - uses: actions/checkout@v4
+        if: steps.chk.outputs.ok == '1'
+      - uses: actions/setup-python@v5
+        if: steps.chk.outputs.ok == '1'
+        with:
+          python-version: '3.12'
+      - if: steps.chk.outputs.ok == '1'
+        run: pip install -q telethon==1.36.0
+      - uses: actions/cache/restore@v4
+        if: steps.chk.outputs.ok == '1'
+        with:
+          path: relay_state
+          key: tgrelay-${{ github.run_id }}
+          restore-keys: tgrelay-
+      - name: 새 종합분석 전달
+        if: steps.chk.outputs.ok == '1'
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          TG_SRC: ${{ secrets.TG_SRC }}
+          TG_FROM: ${{ secrets.TG_FROM }}
+          TG_TOPIC: ${{ secrets.TG_TOPIC }}
+          TG_MATCH: ${{ secrets.TG_MATCH }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+        run: python collect/tg/relay.py
+      - uses: actions/cache/save@v4
+        if: always() && steps.chk.outputs.ok == '1'
+        with:
+          path: relay_state
+          key: tgrelay-${{ github.run_id }}-${{ github.run_attempt }}
