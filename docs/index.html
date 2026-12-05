@@ -467,7 +467,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
 
 <!-- 무기고 -->
 <section class="page" id="pg-vault" hidden>
-  <div class="vt"><button data-vt="journal">매매일지</button><button data-vt="challenge">챌린지 일지</button><button data-vt="notes">강의 노트</button></div>
+  <div class="vt"><button data-vt="journal">매매일지</button><button data-vt="challenge">챌린지 일지</button><button data-vt="notes">강의 노트</button><button data-vt="blind">블라인드 연습</button></div>
   <div id="vt-journal">
     <div class="card" style="margin-bottom:12px">
       <h2>요약</h2>
@@ -531,6 +531,25 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
         <p class="mut" id="chSaved" style="font-size:12.5px"></p>
       </div>
     </div>
+  </div>
+  <div id="vt-blind" hidden>
+    <div class="card" style="margin-bottom:12px">
+      <div class="row sb"><h2 style="margin:0">블라인드 연습 <small class="mut">종목·날짜를 가린 과거 주봉에서 판단 → 다음 1년 공개 → 채점</small></h2>
+        <span class="row" style="gap:6px"><div class="seg" id="blTf"><button data-tf="w">주봉</button><button data-tf="m">월봉</button></div><label class="ck"><input type="checkbox" id="blLog" checked> 로그</label><button class="btn pri" id="blNew">새 문제</button></span></div>
+      <p class="mut" style="font-size:12.5px;margin:6px 0 0">가격은 마지막 봉 종가 = 100으로 바꿔서 보여줘요. 같은 그룹(예: 미국 지수끼리, 코인끼리)·같은 해는 한 번만 나와요. 비슷하게 움직이는 걸 여러 번 맞혀서 점수가 부풀지 않게요.</p>
+      <div id="blChart" style="height:460px;margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden"></div>
+      <div class="row" style="margin-top:10px;gap:10px">
+        <label>지금 구조 <select id="blWave"><option value="">고르기</option><option>상승 1~2파</option><option>상승 3파 진행</option><option>3파 후 꺾임(고점판독)</option><option>하락 추세</option><option>바닥 다지기</option><option>횡보·모름</option></select></label>
+        <label>판단 <select id="blDec"><option value="long">롱</option><option value="short">숏</option><option value="wait">관망</option></select></label>
+        <label>손절 <input id="blSl" type="number" step="0.5" style="width:80px"> </label>
+        <label>목표 <input id="blTp" type="number" step="0.5" style="width:80px"> </label>
+        <small class="mut">마지막 종가 100 기준 가격 · 진입은 다음 주 시가</small>
+        <button class="btn pri" id="blGo">제출하고 공개</button>
+      </div>
+      <div id="blRes" style="margin-top:10px"></div>
+    </div>
+    <div class="card"><h2>내 기록</h2><div class="dgrid kstats" id="blStats"></div><div style="overflow:auto;max-height:380px;margin-top:8px"><table class="tbl" id="blTbl"></table></div>
+      <p class="mut" style="font-size:12.5px;margin:6px 0 0">"반대로 했다면" = 같은 손절·목표 폭으로 반대 방향에 들어갔을 때 R. 내 평균이 이것보다 꾸준히 높아야 방향을 보는 눈이 있다는 뜻이에요. 기계 규칙(주봉 3파 후 1파 고점 도달 24~51%)이 비교 기준이에요.</p></div>
   </div>
   <div id="vt-notes" hidden>
     <div class="notes">
@@ -644,6 +663,64 @@ const LW=window.LightweightCharts;
 const GATE='https://api.gateio.ws/api/v4/futures/usdt/';
 let toastT;
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2200)}
+
+/* ---------- 블라인드 연습 ---------- */
+const BL={data:null,cur:null,chart:null,ser:null,lines:[],tf:store.get('blTf','w')};
+const blRecs=()=>store.get('blind',[]);
+async function blOpen(){ $$('#blTf button').forEach(b=>b.classList.toggle('on',b.dataset.tf===BL.tf)); blStats();
+  if(!BL.data){ $('#blRes').innerHTML='<p class="mut">데이터 불러오는 중…</p>'; try{BL.data=(await ddGet('replay.json',3600e3)).data;}catch(e){ $('#blRes').innerHTML='<p class="mut">연습용 데이터가 아직 없어요. GitHub 수집이 한 번 돌아야 생겨요.</p>'; return;} $('#blRes').innerHTML=''; }
+  if(!BL.cur) blNew(); }
+function blPick(){ const used=new Set(blRecs().map(r=>r.g+'|'+r.d.slice(0,4))); const ks=Object.keys(BL.data);
+  for(let t=0;t<400;t++){ const tk=ks[Math.floor(Math.random()*ks.length)], o=BL.data[tk], n=o.s.length; if(n<156+53) continue;
+    const i=156+Math.floor(Math.random()*(n-156-53)); const d=String(o.s[i][0]); if(used.has(o.g+'|'+d.slice(0,4))) continue; return {tk,g:o.g,i,d}; }
+  return null; }
+function blAgg(rows){ if(BL.tf==='w') return rows; const out=[]; for(let i=0;i<rows.length;i+=4){ const g=rows.slice(i,i+4); out.push([g[0][0],g[0][1],Math.max(...g.map(x=>x[2])),Math.min(...g.map(x=>x[3])),g.at(-1)[4]]); } return out; }
+function blDraw(reveal){ const c=BL.cur, rows=BL.data[c.tk].s, base=rows[c.i][4]; let past=rows.slice(Math.max(0,c.i-520),c.i+1), fut=reveal?rows.slice(c.i+1,c.i+53):[];
+  const toBar=(r,k)=>({time:946857600+k*604800*(BL.tf==='w'?1:4),open:r[1]/base*100,high:r[2]/base*100,low:r[3]/base*100,close:r[4]/base*100});
+  // 과거는 끝이 c.i에 맞게 묶음
+  const pa=BL.tf==='w'?past:blAgg(past.slice(past.length%4));
+  const fa=blAgg(fut); const bars=[...pa.map((r,k)=>toBar(r,k)),...fa.map((r,k)=>Object.assign(toBar(r,pa.length+k),{color:'#5d6576',wickColor:'#5d6576',borderColor:'#5d6576'}))];
+  if(!BL.chart){ BL.chart=LW.createChart($('#blChart'),{autoSize:true,layout:{background:{type:'solid',color:'#0e1014'},textColor:'#8b94a5'},grid:{vertLines:{color:'#181c24'},horzLines:{color:'#181c24'}},rightPriceScale:{borderColor:'#272d38'},timeScale:{visible:false}}); BL.ser=BL.chart.addCandlestickSeries({upColor:'#f0525e',borderUpColor:'#f0525e',wickUpColor:'#f0525e',downColor:'#3d82f6',borderDownColor:'#3d82f6',wickDownColor:'#3d82f6'}); }
+  BL.chart.priceScale('right').applyOptions({mode:$('#blLog').checked?1:0}); BL.ser.setData(bars);
+  BL.lines.forEach(l=>BL.ser.removePriceLine(l)); BL.lines=[]; const sl=+$('#blSl').value, tp=+$('#blTp').value;
+  if(sl) BL.lines.push(BL.ser.createPriceLine({price:sl,color:'#ff6b6b',lineWidth:1,lineStyle:2,title:'손절'})); if(tp) BL.lines.push(BL.ser.createPriceLine({price:tp,color:'#2fbf71',lineWidth:1,lineStyle:2,title:'목표'}));
+  BL.lines.push(BL.ser.createPriceLine({price:100,color:'#f0b429',lineWidth:1,lineStyle:1,title:'지금'}));
+  BL.ser.setMarkers(reveal?[{time:bars[pa.length-1].time,position:'aboveBar',shape:'arrowDown',color:'#f0b429',text:'판단 시점'}]:[]);
+  BL.chart.timeScale().fitContent(); }
+function blNew(){ const c=blPick(); if(!c){ $('#blRes').innerHTML='<p class="mut">안 쓴 그룹·연도 조합이 없어요.</p>'; return;} BL.cur=c; BL.done=false; $('#blSl').value=''; $('#blTp').value=''; $('#blWave').value=''; $('#blRes').innerHTML=''; blDraw(false); }
+function blSim(rows,i,dir,sl,tp,base){ // dir 1 롱 / -1 숏, 가격은 원래 단위
+  const e=rows[i+1][1], risk=dir>0?e-sl:sl-e; if(!(risk>0)) return null;
+  for(let k=i+1;k<Math.min(rows.length,i+53);k++){ const [d,o,h,l,c]=rows[k];
+    const hitS=dir>0?l<=sl:h>=sl, hitT=tp&&(dir>0?h>=tp:l<=tp);
+    if(hitS){ const x=dir>0?Math.min(o,sl):Math.max(o,sl); return {R:(dir>0?x-e:e-x)/risk,how:'손절',w:k-i}; }
+    if(hitT){ const x=dir>0?Math.max(o,tp):Math.min(o,tp); return {R:(dir>0?x-e:e-x)/risk,how:'목표',w:k-i}; } }
+  const last=rows[Math.min(rows.length-1,i+52)][4]; return {R:(dir>0?last-e:e-last)/risk,how:'1년 종료',w:52}; }
+function blGo(){ if(!BL.cur||BL.done) return; const c=BL.cur, rows=BL.data[c.tk].s, base=rows[c.i][4]; const dec=$('#blDec').value, wave=$('#blWave').value;
+  const sl=+$('#blSl').value, tp=+$('#blTp').value; let r=null, opp=null;
+  if(dec!=='wait'){ const dir=dec==='long'?1:-1; if(!sl||(dir>0?sl>=100:sl<=100)){ toast('손절 가격을 진입 반대쪽에 적어주세요'); return; }
+    if(tp&&(dir>0?tp<=100:tp>=100)){ toast('목표 가격을 진입 방향 쪽에 적어주세요'); return; }
+    r=blSim(rows,c.i,dir,sl/100*base,tp?tp/100*base:0,base);
+    const e=rows[c.i+1][1]/base*100; const oSl=2*e-sl, oTp=tp?2*e-tp:0; opp=blSim(rows,c.i,-dir,oSl/100*base,oTp?oTp/100*base:0,base); }
+  const fut=rows.slice(c.i+1,c.i+53), mx=Math.max(...fut.map(x=>x[2]))/base*100-100, mn=Math.min(...fut.map(x=>x[3]))/base*100-100, end=fut.at(-1)[4]/base*100-100;
+  const rec={t:c.tk,g:c.g,d:String(c.d),dec,wave,sl,tp,R:r?+r.R.toFixed(2):null,how:r?r.how:'',opp:opp?+opp.R.toFixed(2):null,end:+end.toFixed(1),mx:+mx.toFixed(1),mn:+mn.toFixed(1),at:Date.now()};
+  const all=blRecs(); all.push(rec); store.set('blind',all); BL.done=true; blDraw(true);
+  const dd=`${rec.d.slice(0,4)}-${rec.d.slice(4,6)}-${rec.d.slice(6)}`;
+  $('#blRes').innerHTML=`<div class="stats" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">
+   <div class="stat"><small>정체</small><b>${esc(c.tk)} · ${dd}</b></div>
+   <div class="stat"><small>결과</small><b>${dec==='wait'?'관망':(rec.R>0?'+':'')+rec.R+'R ('+rec.how+')'}</b></div>
+   <div class="stat"><small>반대로 했다면</small><b>${rec.opp==null?'–':(rec.opp>0?'+':'')+rec.opp+'R'}</b></div>
+   <div class="stat"><small>다음 1년</small><b>끝 ${rec.end>0?'+':''}${rec.end}% · 최고 +${rec.mx}% · 최저 ${rec.mn}%</b></div></div>
+   <button class="btn" id="blNext" style="margin-top:8px">다음 문제</button>`;
+  $('#blNext').addEventListener('click',blNew); blStats(); }
+function blStats(){ const a=blRecs(); const tr=a.filter(r=>r.R!=null), avg=x=>x.length?(x.reduce((p,q)=>p+q,0)/x.length).toFixed(2):'–';
+  const st=[['문제 수',a.length],['매매한 문제',tr.length],['내 평균 R',avg(tr.map(r=>r.R))],['반대 방향 평균 R',avg(tr.filter(r=>r.opp!=null).map(r=>r.opp))],['승률',tr.length?Math.round(tr.filter(r=>r.R>0).length/tr.length*100)+'%':'–'],['관망 뒤 1년 평균 변동',avg(a.filter(r=>r.dec==='wait').map(r=>Math.max(r.mx,-r.mn)))+'%']];
+  $('#blStats').innerHTML=st.map(([k,v])=>`<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
+  $('#blTbl').innerHTML='<tr><th>날짜</th><th>종목</th><th>구조</th><th>판단</th><th>결과 R</th><th>반대 R</th><th>다음 1년</th></tr>'+a.slice().reverse().map(r=>`<tr><td>${r.d.slice(0,4)}-${r.d.slice(4,6)}</td><td>${esc(r.t)}</td><td>${esc(r.wave||'')}</td><td>${{long:'롱',short:'숏',wait:'관망'}[r.dec]}</td><td>${r.R==null?'–':r.R}</td><td>${r.opp==null?'–':r.opp}</td><td>${r.end}%</td></tr>`).join(''); }
+$('#blNew').addEventListener('click',()=>{ if(BL.data) blNew(); });
+$('#blGo').addEventListener('click',blGo);
+$('#blLog').addEventListener('change',()=>BL.cur&&blDraw(BL.done));
+['blSl','blTp'].forEach(id=>$('#'+id).addEventListener('input',()=>BL.cur&&!BL.done&&blDraw(false)));
+$$('#blTf button').forEach(b=>b.addEventListener('click',()=>{BL.tf=b.dataset.tf;store.set('blTf',BL.tf);$$('#blTf button').forEach(x=>x.classList.toggle('on',x===b));BL.cur&&blDraw(BL.done);}));
 function fmt(n,d=2){return isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:d}):'–'}
 function fmtPx(n){if(!isFinite(n))return'–';const a=Math.abs(n);return n.toLocaleString('en-US',{maximumFractionDigits:a>=1000?1:a>=1?4:a>=.01?5:8})}
 function fmtP(n){return isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:S.prec,maximumFractionDigits:S.prec}):'–'}
@@ -795,7 +872,7 @@ function showPage(p){
 }
 $$('.side button').forEach(b=>b.addEventListener('click',()=>{const p=b.dataset.pg;
   if(p==='terminal')setMarket('coin');showPage(p)}));
-function showVault(v){store.set('vt',v);$$('.vt button').forEach(b=>b.classList.toggle('on',b.dataset.vt===v));$('#vt-journal').hidden=v!=='journal';$('#vt-notes').hidden=v!=='notes';$('#vt-challenge').hidden=v!=='challenge';if(v==='journal')renderJournal();if(v==='challenge')openCh(chCur||((chAll().slice(-1)[0])||{}).id)}
+function showVault(v){store.set('vt',v);$$('.vt button').forEach(b=>b.classList.toggle('on',b.dataset.vt===v));$('#vt-journal').hidden=v!=='journal';$('#vt-notes').hidden=v!=='notes';$('#vt-challenge').hidden=v!=='challenge';$('#vt-blind').hidden=v!=='blind';if(v==='blind')blOpen();if(v==='journal')renderJournal();if(v==='challenge')openCh(chCur||((chAll().slice(-1)[0])||{}).id)}
 $$('.vt button').forEach(b=>b.addEventListener('click',()=>showVault(b.dataset.vt)));
 $('#toCoin').addEventListener('click',()=>showPage('coin'));
 $('#toTerm').addEventListener('click',()=>showPage('terminal'));
