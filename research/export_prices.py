@@ -4,7 +4,9 @@ import os, yfinance as yf, pandas as pd
 OUT = "out"; os.makedirs(OUT, exist_ok=True)
 JOBS = [("NQ=F", "60m", "730d"), ("NQ=F", "1d", "6y"), ("NQ=F", "1wk", "10y"), ("BTC-USD", "1d", "8y"), ("BTC-USD", "1wk", "10y"),
         ("KRW=X", "1d", "6y"), ("KRW=X", "1wk", "10y"), ("GC=F", "1d", "6y"), ("GC=F", "1wk", "10y"), ("000660.KS", "1d", "6y"),
-        ("000660.KS", "1wk", "10y"), ("^KS11", "1d", "6y"), ("^KS11", "1wk", "10y"), ("BTC-USD", "60m", "730d")]
+        ("000660.KS", "1wk", "10y"), ("^KS11", "1d", "6y"), ("^KS11", "1wk", "10y"), ("BTC-USD", "60m", "730d"),
+        ("NQU26.CME", "60m", "730d"), ("NQZ26.CME", "60m", "730d"), ("NQH27.CME", "60m", "730d"), ("NQM26.CME", "60m", "730d"),
+        ("NQU26.CME", "1d", "2y"), ("NQZ26.CME", "1d", "2y"), ("NQH27.CME", "1d", "2y")]
 for sym, iv, per in JOBS:
     try:
         d = yf.download(sym, period=per, interval=iv, auto_adjust=False, progress=False)
