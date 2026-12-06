@@ -190,7 +190,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
 .klist{overflow:auto;flex:1;margin:4px -6px 0}.krow{display:flex;justify-content:space-between;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:13.5px}.krow:hover{background:#161a22}.krow.on{background:#1c2029;font-weight:700}
 .kmain{display:flex;flex-direction:column;gap:12px;min-width:0}.kmain>.card{margin:0}.kline{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:9px 12px;margin:5px 0;border-radius:8px;background:#141820;border-left:3px solid #3a4252}
 .kline.ok{border-left-color:#22c55e}.kline.bad{border-left-color:#ef4444}.kline.warn{border-left-color:#f0b429}.kline small{color:#8b94a5;width:70px}.kline b{font-size:15.5px}.kline span{color:#c9d0db;font-size:13.5px}
-.kstats{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.kcharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.kcharts .card{margin:0}.kcharts h3{margin:0 0 6px;font-size:14px}
+.kstats{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.kqa{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:8px}.kqa .q{background:var(--p2);border-radius:10px;padding:10px 12px}.kqa .q>small{display:block;color:var(--mut);font-size:12.5px}.kqa .q>b{display:block;font-size:17px;margin:3px 0}.kqa .q>span{display:block;font-size:13px;color:#c9d0db;line-height:1.45}.tr{display:inline-block;font-size:11.5px;padding:1px 6px;border-radius:5px;margin-left:6px;vertical-align:1px}.tr.ok{background:rgba(34,197,94,.14);color:#4ade80}.tr.ref{background:#1c2029;color:#9aa3b2}.tr.wait{background:rgba(240,180,41,.14);color:#f0b429}.kcharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.kcharts .card{margin:0}.kcharts h3{margin:0 0 6px;font-size:14px}
 .pbar{display:grid;grid-template-columns:110px 1fr 60px;align-items:center;gap:6px;font-size:12.5px;margin:3px 0}.pbar i{display:block;height:10px;border-radius:3px}.pbar em{font-style:normal;text-align:right}
 @media(max-width:900px){.kgrid{grid-template-columns:minmax(0,1fr)}.kside{position:static;max-height:320px}}
 .tbl a{color:#7cc4ff;text-decoration:none}.tbl a:hover{text-decoration:underline}
@@ -614,14 +614,16 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
   </aside>
   <div class="kmain">
     <div class="card"><div class="row sb"><h2 style="margin:0" id="reTitle">부동산 대시보드</h2><small class="mut" id="reUpd"></small></div><div id="reNow" style="margin-top:8px"></div></div>
-    <div class="card"><h2 style="margin:0 0 8px">한눈에 <small class="mut">전용 60~85㎡ · 최근 3개월 실거래 중위가</small></h2><div class="dgrid kstats" id="reStats2"></div></div>
+    <div class="card"><h3 style="margin:0 0 6px;font-size:14px">같은 단지 가격 흐름 <small class="mut">같은 아파트·같은 평형끼리 비교 · 막대 = 최근 3개월이 그 앞 3개월보다 몇 % 변했나 (매매 초록·빨강 / 전세 노랑 선)</small></h3><div id="reC0" style="height:220px"></div></div>
     <div class="card"><div class="row sb"><h2 style="margin:0">청약 공고</h2><small class="mut" id="subNote"></small></div>
       <div style="overflow:auto;margin-top:8px"><table class="tbl" id="subTbl"></table></div>
       <p class="mut" style="font-size:12.5px;margin:6px 0 0">분양가는 주택형별 <b>공급 최고금액</b>(로열층)이에요. “지역 시세”는 같은 시군구의 전용 60~85㎡ 최근 3개월 실거래 중위가로, 단지·연식이 달라 대략적인 비교예요. 정확한 판단은 공고문을 보세요.</p></div>
-    <div class="kcharts">
+    <details class="card"><summary style="cursor:pointer"><b>참고 숫자·차트</b> <small class="mut">중위가 — 그 달에 어떤 단지가 거래됐냐에 따라 출렁여서 방향 판단엔 안 써요</small></summary>
+    <div class="dgrid kstats" id="reStats2" style="margin-top:8px"></div>
+    <div class="kcharts" style="margin-top:10px">
       <div class="card"><h3>매매·전세 중위가 <small class="mut">억 원 · 3개월 이동 중위값 · 막대=매매 거래건수</small></h3><div id="reC1" style="height:260px"></div></div>
       <div class="card"><h3>전세가율 추이 <small class="mut">전세 ÷ 매매 (3개월 이동 중위값)</small></h3><div id="reC2" style="height:260px"></div></div>
-    </div>
+    </div></details>
     <div class="card"><div class="row sb" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">최근 거래 <small class="mut">최근 3개월 매매 · 해제 제외</small></h2>
       <span class="row" style="gap:6px"><select id="reArea2" aria-label="면적"><option value="all">전체 면적</option><option value="s">60㎡ 이하</option><option value="m" selected>60~85㎡</option><option value="l">85㎡ 초과</option></select><input id="reApt2" placeholder="아파트 이름" style="width:140px"></span></div>
       <div style="overflow:auto;max-height:480px;margin-top:8px"><table class="tbl" id="reTbl2"></table></div></div>
@@ -2634,15 +2636,34 @@ async function reLoad(){
 $('#reList').addEventListener('click',e=>{const r=e.target.closest('[data-re]');if(r){RE2.sel=r.dataset.re;store.set('reSel2',RE2.sel);$$('#reList .krow').forEach(x=>x.classList.toggle('on',x.dataset.re===RE2.sel));reShow(RE2.sel);reSub()}});
 function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.regions[0];if(!r)return;RE2.sel=r.code;const m=r.now;
   $('#reTitle').innerHTML=`${esc(r.grp)} ${esc(r.name)} <small class="mut">${r.code}</small>`;
-  let line,cls;
-  const sQ=m.cxQ!=null?m.cxQ:m.s6, sL=m.cxQ!=null?'매매(같은 단지)':'매매';
-  if(m.j6!=null&&sQ!=null){
-    if(sQ<-1&&m.j6<-1){line=[`${sL} ${sgn(sQ,1)}% · 전세 ${sgn(m.j6,1)}% — 둘 다 빠지는 중`,sQ<m.j6?'매매가 더 빠짐 — 바닥 확인 전, 서두를 이유 없음':'전세가 더 빠짐 — 실수요도 약한 구간'];cls='bad'}
-    else if(m.j6>sQ+1){line=[`전세 ${sgn(m.j6,1)}%가 ${sL} ${sgn(sQ,1)}%를 앞섬 — 실수요가 먼저 도는 중`,'전세가 먼저 오르면 갭이 줄어 매수 문턱이 낮아짐 — 매수 쪽이 유리해지는 국면'];cls='ok'}
-    else if(sQ>m.j6+1){line=[`${sL} ${sgn(sQ,1)}%가 전세 ${sgn(m.j6,1)}%를 앞섬 — 기대가 먼저 들어가는 중`,'매매만 오르면 갭이 벌어짐 — 실수요가 따라오는지 확인할 구간'];cls='warn'}
-    else{line=[`${sL} ${sgn(sQ,1)}% · 전세 ${sgn(m.j6,1)}% — 비슷하게 움직임`,'뚜렷한 쏠림 없음'];cls=''}}
-  $('#reNow').innerHTML='<p class="mut" style="margin:0 0 6px;font-size:13px">오늘 이것부터 보면 됩니다 · 최근 3개월 vs 그 전 3개월</p>'+(line?`<div class="kline ${cls}"><small>흐름</small><b>${esc(line[0])}</b><span>→ ${esc(line[1])}</span></div>`:'<p class="mut">거래가 적어 비교가 어려워요</p>');
-  $('#reStats2').innerHTML=[['같은 단지 3개월',m.cxQ!=null?sgn(m.cxQ,1)+'%':'–',m.cxQn?`단지 ${m.cxQn}곳 비교 · 직전 3개월 대비`:'비교할 단지 부족'],['같은 단지 1년',m.cxY!=null?sgn(m.cxY,1)+'%':'–',m.cxYn?`단지 ${m.cxYn}곳 비교`:'1년치 수집 중'],['전세가율',m.jr!=null?m.jr+'%':'–',m.jrChg!=null?`1년 ${m.jrChg>0?'+':''}${m.jrChg}%p`:''],['매매 6개월 (참고)',m.s6!=null?sgn(m.s6,1)+'%':'–','중위가 — 단지 구성 따라 출렁임'],['전세 6개월',m.j6!=null?sgn(m.j6,1)+'%':'–',''],
+  const TR={ok:'<span class="tr ok">믿을 만함</span>',ref:'<span class="tr ref">참고</span>',wait:'<span class="tr wait">수집 중</span>'};
+  const dir=(x,big=1)=>x==null?null:Math.abs(x)<0.3?'보합':x>0?(x>=big?'오르는 중':'천천히 오르는 중'):(x<=-big?'내리는 중':'천천히 내리는 중');
+  const Q=[];
+  // 1. 집값 방향
+  Q.push(m.cxQ!=null?['집값, 오르는 중? 내리는 중?',`${dir(m.cxQ)} (${sgn(m.cxQ,1)}%)`,`같은 단지 ${m.cxQn}곳을 최근 3개월 vs 그 앞 3개월로 비교.${m.cxY!=null?` 1년 전과 비교하면 ${sgn(m.cxY,1)}% (단지 ${m.cxYn}곳).`:''}`,m.cxQn>=20?'ok':'ref']
+    :['집값, 오르는 중? 내리는 중?','비교할 단지 부족','거래가 적어서 같은 단지끼리 비교가 안 돼요.','ref']);
+  // 2. 전세
+  Q.push(m.jxQ!=null?['전세는?',`${dir(m.jxQ)} (${sgn(m.jxQ,1)}%)`,`같은 단지 전세 ${m.jxQn}곳 비교.${m.jxY!=null?` 1년 전 대비 ${sgn(m.jxY,1)}%.`:''}${m.wol>=60?` 이 지역은 임대차의 ${m.wol}%가 월세라 전세 표본이 적어요.`:''}`,m.jxQn>=15?'ok':'ref']
+    :['전세는?','계산 준비 중','같은 단지 전세 비교는 새로 수집하는 데이터가 쌓이면 나와요 (며칠).','wait']);
+  // 3. 거래량
+  Q.push(m.vol!=null?['거래는 늘어?',m.vol>=1.15?`늘어남 (+${Math.round((m.vol-1)*100)}%)`:m.vol<=0.87?`줄어듦 (${Math.round((m.vol-1)*100)}%)`:`비슷 (${sgn((m.vol-1)*100,0)}%)`,`최근 3개월 매매 ${m.n3!=null?m.n3+'건':''} vs 그 앞 3개월. 가격이 내리는데 거래까지 줄면 사려는 사람이 아직 적다는 뜻이에요.`,'ok']
+    :['거래는 늘어?',m.n3!=null?`최근 3개월 ${m.n3}건`:'–','비교할 앞 기간 수집 중이에요.','wait']);
+  // 4. 6개월 전망 (과거 기록)
+  const F=m.fc, fill=RE2.E.fill||{}, filling=fill.need&&fill.have<fill.need;
+  if(F&&F.all){const A=F.all,B=F.base,enough=A.n>=40&&!filling;
+    Q.push(['6개월 뒤 오를 확률?',enough?`오름 ${A.up}% · 내림 ${A.dn}%`:'기록 쌓는 중',`${enough?'':`(아직 사례가 적어 임시값: 오름 ${A.up}% · 내림 ${A.dn}%) `}과거에 같은 단지 가격이 '${F.qb}'${F.used==='흐름+거래량'&&F.vb?`·${F.vb}`:''}였던 ${A.n}번(전국 44곳, ${F.from.slice(0,4)}.${F.from.slice(4)}~${F.to.slice(0,4)}.${F.to.slice(4)}) 중 6개월 뒤 같은 단지 가격이 오른 비율이에요. 보통 ${sgn(A.p25,1)}~${sgn(A.p75,1)}%, 가운데값 ${sgn(A.med,1)}%. 모든 경우를 합친 기본값은 오름 ${B.up}%.${F.local?` 이 지역만 보면 ${F.local.n}번 중 오름 ${F.local.up}%.`:''} 이웃한 달끼리 겹쳐서 실제로 독립된 사례는 훨씬 적고, 금리·공급(미분양)은 아직 안 들어갔어요.${filling?` 지금 과거 기록을 쌓는 중이라(${fill.have}/${fill.need}) 숫자가 바뀔 수 있어요.`:''}`,enough?'ref':'wait']);}
+  else Q.push(['6개월 뒤 오를 확률?','과거 기록 쌓는 중',`5년 치 실거래를 나눠 받는 중이에요${fill.need?` (${fill.have}/${fill.need})`:''}. 다 모이면 '지금과 비슷했던 때 6개월 뒤 어땠나'를 보여줘요.`,'wait']);
+  // 5. 전세 vs 월세
+  const rate=+(store.get('reRate',2.8)), cv=m.cv;
+  if(cv!=null){const won=x=>Math.round(x*10000/100/12)/1;   // 보증금 1억(=10000만) 기준 월 금액(만 원)
+    const better=cv>rate+0.3?'전세(대출 끼고)가 쌈':cv<rate-0.3?'월세가 쌈':'비슷';
+    Q.push(['전세 vs 월세, 뭐가 싸?',better,`이 지역 전월세 전환율 ${cv.toFixed(1)}% (같은 단지 전세·월세 짝 ${m.cvN}개, 최근 3개월). 보증금 1억을 월세로 돌리면 월 약 ${won(cv)}만 원, 대출 금리 <input id="reRate" type="number" step="0.1" value="${rate}" style="width:56px">%면 이자 월 약 ${won(rate)}만 원. 전세는 보증금을 떼일 위험이 있으니 전세보증보험까지 따져야 해요.`,m.cvN>=20?'ok':'ref']);}
+  else Q.push(['전세 vs 월세, 뭐가 싸?','계산 준비 중','같은 단지에 전세와 월세가 둘 다 있는 짝을 모아서 계산해요. 새 데이터가 쌓이면 나와요.','wait']);
+  const head=m.cxQ!=null?`같은 단지 기준 ${dir(m.cxQ)}${m.cxY!=null?` · 1년 ${sgn(m.cxY,1)}%`:''}${m.s85?` · 60~85㎡ 보통 ${ek(m.s85)} 안팎`:''}`:'';
+  $('#reNow').innerHTML=(head?`<div class="kline ${m.cxQ<=-1?'bad':m.cxQ>=1?'ok':''}"><small>한 줄로</small><b>${esc(head)}</b></div>`:'')+
+    `<div class="kqa">${Q.map(([q,a,t,tr])=>`<div class="q"><small>${q}${TR[tr]}</small><b>${esc(a)}</b><span>${t}</span></div>`).join('')}</div>`;
+  const ri=$('#reRate');if(ri)ri.addEventListener('change',()=>{store.set('reRate',+ri.value||2.8);reShow(RE2.sel)});
+  $('#reStats2').innerHTML=[['전세가율',m.jr!=null?m.jr+'%':'–',m.jrChg!=null?`1년 ${m.jrChg>0?'+':''}${m.jrChg}%p`:''],['매매 6개월',m.s6!=null?sgn(m.s6,1)+'%':'–','중위가'],['전세 6개월',m.j6!=null?sgn(m.j6,1)+'%':'–','중위가'],
     ['매매 중위가',ek(m.s85),'60~85㎡'],['전세 중위가',ek(m.j85),'60~85㎡'],['갭 중위값',ek(m.gap),'매매 − 전세'],['1년 고점 대비',m.peak!=null?sgn(m.peak,1)+'%':'–','3개월 중위가'],
     ['최근 3개월 거래',m.n3!=null?m.n3.toLocaleString()+'건':'–','이번 달 제외'],['월세 비중',m.wol!=null?m.wol+'%':'–','지난달 임대차'],['갱신요구권',m.rr!=null?m.rr+'%':'–','지난달 임대차 중 사용']]
     .map(([a,v,c])=>`<div class="stat"><small>${a}</small><b class="${/^[+-]/.test(String(v))?(String(v)[0]==='+'?'up':'dn'):''}">${v}</b><small>${esc(c)}</small></div>`).join('');
@@ -2652,7 +2673,10 @@ function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.region
       RE2.h1=RE2.c1.addHistogramSeries({priceScaleId:'n',color:'rgba(94,234,212,.3)',priceFormat:{type:'volume'}});RE2.c1.priceScale('n').applyOptions({scaleMargins:{top:.78,bottom:0}});
       RE2.c2=LW.createChart($('#reC2'),opt);RE2.r2=RE2.c2.addAreaSeries({lineColor:'#a78bfa',topColor:'rgba(167,139,250,.3)',bottomColor:'rgba(167,139,250,0)',lineWidth:2,priceFormat:{type:'custom',formatter:v=>v.toFixed(1)+'%'}})}
     RE2.s1.setData(S.map(x=>x.m85?{time:T(x),value:x.m85/1e4}:{time:T(x)}));RE2.j1.setData(S.map(x=>x.j85?{time:T(x),value:x.j85/1e4}:{time:T(x)}));RE2.h1.setData(S.map(x=>({time:T(x),value:x.n||0})));
-    RE2.r2.setData(S.map(x=>x.jr?{time:T(x),value:x.jr}:{time:T(x)}));RE2.c1.timeScale().fitContent();RE2.c2.timeScale().fitContent()}
+    RE2.r2.setData(S.map(x=>x.jr?{time:T(x),value:x.jr}:{time:T(x)}));RE2.c1.timeScale().fitContent();RE2.c2.timeScale().fitContent();
+    if(!RE2.c0){RE2.c0=LW.createChart($('#reC0'),opt);RE2.b0=RE2.c0.addHistogramSeries({priceFormat:{type:'custom',formatter:v=>v.toFixed(1)+'%'}});RE2.l0=RE2.c0.addLineSeries({color:'#f0b429',lineWidth:2,priceFormat:{type:'custom',formatter:v=>v.toFixed(1)+'%'}})}
+    const CS=(r.cxSeries||[]);RE2.b0.setData(CS.map(x=>({time:T(x),value:x.chg,color:x.chg>=0?'rgba(34,197,94,.7)':'rgba(239,68,68,.7)'})));
+    RE2.l0.setData((r.jxSeries||[]).map(x=>({time:T(x),value:x.chg})));RE2.c0.timeScale().fitContent()}
   reDeals(r.code)}
 async function reDeals(code){try{const D=await getJSON(DRDATA+'re/'+code+'.json?t='+Math.floor(Date.now()/600e3));RE2.deals=D.deals||[]}catch(e){RE2.deals=[]}reTbl()}
 function reTbl(){const af=$('#reArea2').value,q=$('#reApt2').value.trim();
@@ -2662,9 +2686,10 @@ $('#reArea2').addEventListener('change',reTbl);$('#reApt2').addEventListener('in
 async function reSub(){let J;try{J=await ddGet('subscribe.json',600e3)}catch(e){$('#subTbl').innerHTML='<tr><td class="mut">청약 데이터 없음</td></tr>';return}
   const r=RE2.E.regions.find(x=>x.code===RE2.sel),sido={서울:'서울',경기:'경기',인천:'인천',제주:'제주',세종:'세종'}[r.grp]||(r.name.split(' ')[0]);
   const today=new Date().toISOString().slice(0,10),dd=s=>s?Math.round((new Date(s)-new Date(today))/864e5):null;
-  let L=J.rows.filter(x=>(x.area||'').includes(sido)||(x.addr||'').includes(sido));const local=L.length>0;if(!local)L=J.rows.filter(x=>/서울|경기|인천/.test(x.area||''));
+  let L=J.rows.filter(x=>(x.area||'').includes(sido)||(x.addr||'').includes(sido));const local=L.length>0;
+  if(!local){$('#subNote').textContent='';$('#subTbl').innerHTML=`<tr><td class="mut">최근 20일 안에 나온 ${esc(sido)} 지역 청약 공고가 없어요. 전체 공고는 <a href="https://www.applyhome.co.kr" target="_blank" rel="noopener">청약홈</a>에서 볼 수 있어요.</td></tr>`;return}
   L=L.filter(x=>!x.rcpt1||x.rcpt1>=today).concat(L.filter(x=>x.rcpt1&&x.rcpt1<today).slice(0,6));
-  $('#subNote').textContent=local?`${sido} 지역 공고`:'이 지역에는 없어 수도권 최근 공고를 보여줘요';
+  $('#subNote').textContent=`${sido} 지역 공고`;
   const regFor=addr=>{if(!addr)return null;const tk=addr.split(/\s+/);return RE2.E.regions.find(g=>{const parts=g.name.split(' '),sidoOk=g.grp==='광역시'?tk[0].startsWith(parts[0]):tk[0].startsWith(g.grp);
     if(!sidoOk)return false;const rest=g.grp==='광역시'?parts.slice(1):parts;if(g.grp==='세종')return true;return rest.every((p,i)=>{const t=tk[1+i]||'';return t===p||t===p+'시'||t===p+'구'})})};
   $('#subTbl').innerHTML='<tr><th>단지</th><th style="text-align:right">총세대</th><th style="text-align:right">전용</th><th style="text-align:right">분양 최고</th><th style="text-align:right">지역 시세</th><th style="text-align:right">차이</th><th>접수</th><th></th></tr>'+L.slice(0,20).map(x=>{

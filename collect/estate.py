@@ -94,18 +94,31 @@ def agg_month(code, ym):
         deals.append({"apt": tag(it, "aptNm"), "dong": tag(it, "umdNm"), "amt": a, "ar": ar, "fl": tag(it, "floor"), "by": tag(it, "buildYear"),
                       "d": f"{tag(it, 'dealYear')}-{int(tag(it, 'dealMonth') or 0):02d}-{int(tag(it, 'dealDay') or 0):02d}"})
     jeon, wol, rr, rr_n = [], 0, 0, 0
+    jk, wk = {}, {}   # 같은 단지·같은 면적별 전세 보증금 / 월세 (보증금, 월세)
     for it in rent_raw:
         dep, mr, ar = n(tag(it, "deposit")), n(tag(it, "monthlyRent")), n(tag(it, "excluUseAr"))
         if not dep or not ar:
             continue
+        key = f"{tag(it, 'aptNm')}|{tag(it, 'umdNm')}|{round(ar)}"
         if (mr or 0) > 0:
             wol += 1
+            wk.setdefault(key, []).append((dep, mr))
         else:
             jeon.append((dep, ar))
+            jk.setdefault(key, []).append((dep, ar))
         u = tag(it, "useRRRight")
         if u:
             rr_n += 1
             rr += 1 if "사용" in u else 0
+    # 전월세 전환율: 같은 단지·같은 면적에 전세와 월세가 둘 다 있을 때, 월세×12 ÷ (전세 보증금 − 월세 보증금)
+    cvr = []
+    for k, ws in wk.items():
+        if k in jk:
+            J, D, M = st.median([d for d, _ in jk[k]]), st.median([d for d, _ in ws]), st.median([m for _, m in ws])
+            if J - D > 0.2 * J:
+                r = M * 12 / (J - D) * 100
+                if 1 <= r <= 20:
+                    cvr.append(round(r, 2))
     band = lambda xs: [a for a, ar in xs if 60 < ar <= 85]  # noqa: E731
     s85, j85 = med(band(sales)), med(band(jeon))
     rentN = len(jeon) + wol
@@ -115,46 +128,101 @@ def agg_month(code, ym):
             "gap": round(s85 - j85) if s85 and j85 else None,
             "wolShare": round(wol / rentN * 100, 1) if rentN else None,
             "rrShare": round(rr / rentN * 100, 1) if rentN and rr_n else None,
-            "cx": {k: [round(st.median(v), 1), len(v)] for k, v in cxs.items()}}, deals
+            "cx": {k: [round(st.median(v), 1), len(v)] for k, v in cxs.items()},
+            "jcx": {k: [round(st.median([d / a for d, a in v]), 1), len(v)] for k, v in jk.items()},
+            "cvr": cvr[:120], "v": 2}, deals
 
 
 
-def same_complex(code, ms, cache, min_pairs=5):
-    """같은 단지·같은 면적(1㎡ 단위) 끼리만 비교한 가격 변화율.
-    q: 달마다 '최근 3개월 vs 그 앞 3개월' 변화율 / y: '최근 3개월 vs 1년 전 같은 3개월'.
-    이번 달은 신고가 덜 들어와서 빼고, 지난달까지로 계산."""
-    def win(idx):   # ms는 최신순. idx 묶음의 단지별 ㎡당 가격(거래 수 가중 중앙에 가깝게: 달별 중앙값들의 중앙값)
+class CX:
+    """같은 단지·같은 면적(1㎡ 단위) 끼리만 비교한 가격 변화율 도구. field='cx' 매매, 'jcx' 전세.
+    win(e): 끝 달 인덱스 e부터 3개월(ms는 최신순, e=1이 지난달)의 단지별 ㎡당 가격.
+    chg(a, b): 겹치는 단지들의 가격 비율 중앙값 − 1 (%)."""
+    def __init__(self, code, ms, cache, field="cx", min_pairs=5):
+        self.code, self.ms, self.cache, self.f, self.mp, self.memo = code, ms, cache, field, min_pairs, {}
+
+    def win(self, e):
+        if e in self.memo:
+            return self.memo[e]
         acc = {}
-        for i in idx:
-            if i >= len(ms):
+        for i in (e, e + 1, e + 2):
+            c = self.cache.get(f"{self.code}-{self.ms[i]}") if i < len(self.ms) else None
+            if not c or self.f not in c:
+                self.memo[e] = None
                 return None
-            c = cache.get(f"{code}-{ms[i]}")
-            if not c or "cx" not in c:
-                return None
-            for k, (v, nn) in c["cx"].items():
+            for k, (v, nn) in c[self.f].items():
                 acc.setdefault(k, []).extend([v] * min(nn, 3))
-        return {k: st.median(v) for k, v in acc.items()}
+        self.memo[e] = {k: st.median(v) for k, v in acc.items()}
+        return self.memo[e]
 
-    def chg(a, b):
+    def chg(self, e_new, e_old):
+        a, b = self.win(e_new), self.win(e_old)
         if a is None or b is None:
             return None
         r = [a[k] / b[k] for k in a.keys() & b.keys() if b[k]]
-        return {"chg": round((st.median(r) - 1) * 100, 1), "n": len(r)} if len(r) >= min_pairs else None
-    q = []
-    for e in range(6, 0, -1):            # 끝 달: ms[e] (e=1이 지난달). 앞 6개 달 흐름
-        x = chg(win([e, e + 1, e + 2]), win([e + 3, e + 4, e + 5]))
-        if x:
-            q.append({"ym": ms[e], **x})
-    y = chg(win([1, 2, 3]), win([13, 14, 15]))
-    return {"q": q, "y": y}
+        return {"chg": round((st.median(r) - 1) * 100, 1), "n": len(r)} if len(r) >= self.mp else None
+
+    def q(self, e):   # 끝 달 e의 3개월 vs 그 앞 3개월
+        return self.chg(e, e + 3)
+
+
+def vol(code, ms, cache, e):   # 거래량: 끝 달 e의 3개월 건수 ÷ 그 앞 3개월 건수
+    g = lambda i: (cache.get(f"{code}-{ms[i]}") or {}).get("n") if i < len(ms) else None  # noqa: E731
+    a, b = [g(i) for i in (e, e + 1, e + 2)], [g(i) for i in (e + 3, e + 4, e + 5)]
+    if None in a or None in b or not sum(b):
+        return None
+    return sum(a) / sum(b)
+
+
+QB = [(-99, -1.0, "내림"), (-1.0, -0.3, "약하게 내림"), (-0.3, 0.3, "보합"), (0.3, 1.0, "약하게 오름"), (1.0, 99, "오름")]
+VB = [(0, 0.87, "거래 줄어듦"), (0.87, 1.15, "거래 비슷"), (1.15, 99, "거래 늘어남")]
+qb = lambda x: next(nm for lo, hi, nm in QB if lo < x <= hi) if x is not None else None  # noqa: E731
+vb = lambda x: next(nm for lo, hi, nm in VB if lo < x <= hi) if x is not None else None  # noqa: E731
+
+
+def base_rates(tools, ms, cache):
+    """과거 기록: 같은 단지 가격 흐름(3개월 vs 그 앞 3개월)과 거래량 흐름이 비슷했을 때, 6개월 뒤 같은 단지 가격이 어땠나.
+    모든 지역·모든 달을 모음. 이웃한 달끼리 겹쳐서 실제로 독립된 사례 수는 n보다 훨씬 적음."""
+    obs = []
+    for code, t in tools.items():
+        for e in range(7, len(ms) - 5):
+            q, f = t.q(e), t.chg(e - 6, e)
+            if q and f:
+                obs.append({"code": code, "ym": ms[e], "q": q["chg"], "v": vol(code, ms, cache, e), "f": f["chg"]})
+    return obs
+
+
+def summarize(rows):
+    if not rows:
+        return None
+    f = sorted(r["f"] for r in rows)
+    pct = lambda p: f[min(len(f) - 1, int(p * len(f)))]  # noqa: E731
+    return {"n": len(f), "up": round(sum(x > 0 for x in f) / len(f) * 100), "dn": round(sum(x < 0 for x in f) / len(f) * 100),
+            "med": round(st.median(f), 1), "p25": pct(0.25), "p75": pct(0.75)}
+
+
+def outlook(code, q_now, v_now, obs):
+    if q_now is None:
+        return None
+    b_q, b_v = qb(q_now), vb(v_now)
+    same = [o for o in obs if qb(o["q"]) == b_q and (b_v is None or vb(o["v"]) == b_v)]
+    used = "흐름+거래량"
+    if len(same) < 40:
+        same, used = [o for o in obs if qb(o["q"]) == b_q], "흐름만"
+    local = [o for o in obs if o["code"] == code and qb(o["q"]) == b_q]
+    return {"qb": b_q, "vb": b_v, "used": used, "all": summarize(same), "base": summarize(obs),
+            "local": summarize(local) if len(local) >= 8 else None, "localN": len(local),
+            "from": min(o["ym"] for o in obs) if obs else None, "to": max(o["ym"] for o in obs) if obs else None}
+
 
 def regions():
     from concurrent.futures import ThreadPoolExecutor
     cache = (load("state/re_cache.json", {}) or {}).get("c", {})
-    ms = months(16)
+    ms = months(64)   # 약 5년: 2021 고점 → 2022 급락 → 회복까지 들어가야 과거 확률이 한쪽 장세에 안 쏠림
     fresh = set(ms[:2])  # 이번 달·지난 달은 신고가 계속 들어와서 매번 새로
     t0 = time.time()
-    todo = [(code, ym) for _, _, code in REGIONS for ym in ms if f"{code}-{ym}" not in cache or ym in fresh or "cx" not in cache[f"{code}-{ym}"]]
+    todo = [(code, ym) for ym in ms for _, _, code in REGIONS if ym in fresh or (cache.get(f"{code}-{ym}") or {}).get("v") != 2]   # 최신 달부터
+    todo = todo[:1300]   # 한 번에 너무 많이 받지 않게 (API 하루 한도) — 나머지는 다음 실행에서 이어서
     print("받을 지역·월", len(todo))
     deals_by = {}
 
@@ -177,13 +245,21 @@ def regions():
     print("받은 시간", round(time.time() - t0), "초")
     out = []
     os.makedirs(os.path.join(DATA, "re"), exist_ok=True)
+    tools = {code: CX(code, ms, cache) for _, _, code in REGIONS}
+    obs = base_rates(tools, ms, cache)
+    print("과거 사례", len(obs))
     for grp, name, code in REGIONS:
+        T, TJ = tools[code], CX(code, ms, cache, "jcx")
+        cxq = [{"ym": ms[e], **x} for e in range(24, 0, -1) for x in [T.q(e)] if x]
+        jxq = [{"ym": ms[e], **x} for e in range(24, 0, -1) for x in [TJ.q(e)] if x]
+        sy, jq, jy = T.chg(1, 13), TJ.q(1), TJ.chg(1, 13)
+        cv = [r for i in (1, 2, 3) for r in (cache.get(f"{code}-{ms[i]}") or {}).get("cvr", [])]
+        v_now = vol(code, ms, cache, 1)
         series, recent = [], []
         for ym in reversed(ms[:13]):
             key = f"{code}-{ym}"
             if key in cache:
                 series.append({"ym": ym, **{k: v for k, v in cache[key].items() if k != "cx"}})
-        sx = same_complex(code, ms, cache)
         recent = deals_by.get(code, [])
         if recent:
             recent.sort(key=lambda d: d["d"], reverse=True)
@@ -208,12 +284,20 @@ def regions():
                             "gap": round(last3s - last3j) if last3s and last3j else None,
                             "n3": sum(x.get("n") or 0 for x in series[-4:-1]),
                             "wol": series[-2].get("wolShare") if len(series) > 1 else None, "rr": series[-2].get("rrShare") if len(series) > 1 else None,
-                            "cxQ": sx["q"][-1]["chg"] if sx["q"] else None, "cxQn": sx["q"][-1]["n"] if sx["q"] else None,
-                            "cxY": sx["y"]["chg"] if sx["y"] else None, "cxYn": sx["y"]["n"] if sx["y"] else None},
-                    "cxSeries": sx["q"]})
+                            "cxQ": T.q(1)["chg"] if T.q(1) else None, "cxQn": T.q(1)["n"] if T.q(1) else None,
+                            "cxY": sy["chg"] if sy else None, "cxYn": sy["n"] if sy else None,
+                            "jxQ": jq["chg"] if jq else None, "jxQn": jq["n"] if jq else None,
+                            "jxY": jy["chg"] if jy else None, "jxYn": jy["n"] if jy else None,
+                            "vol": round(v_now, 2) if v_now else None,
+                            "cv": round(st.median(cv), 2) if len(cv) >= 5 else None, "cvN": len(cv),
+                            "fc": outlook(code, T.q(1)["chg"] if T.q(1) else None, v_now, obs)},
+                    "cxSeries": cxq, "jxSeries": jxq})
         print("ok", name, len(series))
     save("state/re_cache.json", {"c": cache})
-    save("estate.json", {"regions": out, "note": "전용 60~85㎡ 기준 3개월 중위가. 지수가 아니라 실거래 중위가로 계산. cxQ/cxY = 같은 단지·같은 면적끼리 비교한 3개월/1년 변화율(중앙값, ㎡당 가격)"})
+    have = sum(1 for k, v in cache.items() if v.get("v") == 2)
+    save("estate.json", {"regions": out, "obsN": len(obs), "fill": {"have": have, "need": len(REGIONS) * len(ms)},
+                         "note": "전용 60~85㎡ 기준 3개월 중위가(참고용). cxQ/cxY = 같은 단지·같은 면적끼리 비교한 매매 3개월/1년 변화율, jxQ/jxY = 전세. "
+                                 "cv = 전월세 전환율(같은 단지 전세·월세 짝, 최근 3개월). fc = 과거 비슷한 흐름 뒤 6개월 같은 단지 가격 변화(모든 지역·달 모음)"})
 
 
 def subscribe():
