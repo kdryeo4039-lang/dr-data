@@ -18,6 +18,6 @@ for sym, iv, per in JOBS:
         d.index = idx.tz_convert("Asia/Seoul") if iv.endswith("m") else d.index
         fn = f"{OUT}/{sym.replace('^','').replace('=','_').replace('.','_')}_{iv}.csv"
         d[["Open", "High", "Low", "Close", "Volume"]].to_csv(fn)
-        print(fn, len(d), d.index[0], d.index[-1])
+        print(fn, len(d), d.index[0], d.index[-1, ("BZ=F", "1d", "max"), ("CL=F", "1d", "max"), ("^VIX", "1d", "max"), ("DX-Y.NYB", "1d", "max"), ("KRW=X", "1d", "max"), ("^TNX", "1d", "max"), ("^N225", "1d", "max"), ("GC=F", "1d", "max")])
     except Exception as e:  # noqa: BLE001
         print("fail", sym, iv, e)
