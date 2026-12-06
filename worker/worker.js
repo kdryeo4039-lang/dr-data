@@ -8,20 +8,22 @@
  *  4) 주문서 = 1R 정액 수량 · Gate 계약 수 · 추천 레버리지 · 증거금 · 손절(1H 박스 바깥) · 익절(반대편 강사 자리 또는 2R/4R)
  *  5) 시험 신호: 자리에서 CPR 근사(직전 반대색 봉을 몸통으로 덮고 거래량은 직전 봉의 0.7배 이하) 1H 마감 → 1R 주문서 (/시험 반 으로 ½R)
  *  6) 진입 검토 알림에 공부방용 기록 초안(2강 형식: 피보·매물대·정액매매)을 같이 보냄 · /기록 번호 로 다시 받기
- *  주문은 넣지 않는다. 사람이 Gate에서 직접 넣는다.
+ *  7) 자동매매(/자동 켜기): 5번 '진입 검토' 신호에서만 Gate에 시장가 진입 + 하드 손절 + 2R·4R 익절을 넣고 따라감.
+ *     기본 테스트넷. 실계좌는 변수 GATE_NET=live + /자동 실계좌 확인 둘 다 필요. 꺼져 있으면 예전처럼 주문서만 보냄.
  *
  * 필요한 설정 (Cloudflare 대시보드 → 이 Worker → 설정)
  *  - KV 바인딩: 이름 DR
  *  - (선택) Workers AI 바인딩: 이름 AI → 강사 글을 AI가 읽고 자리를 뽑음 (없으면 단어 규칙으로)
  *  - 비밀 값: TG_TOKEN(봇 토큰), WEBHOOK_SECRET(아무 긴 문자열), TG_CHAT(내 채팅 ID, /id 로 확인), NTFY_TOPIC(선택),
  *             SITE_KEY(선택: 사이트 차트에 자리를 띄울 때 쓰는 키, 아무 긴 문자열)
+ *             GATE_KEY·GATE_SECRET(선택: 자동매매 — 선물 거래 권한만, 출금 권한 없는 키) · 변수 GATE_NET(live면 실계좌, 없으면 테스트넷)
  *  - 트리거 → Cron: * * * * *
  *  - 처음 한 번: https://<워커 주소>/setup?key=<WEBHOOK_SECRET> 열기 → 텔레그램 웹훅 연결
  */
 
 const GATE = 'https://api.gateio.ws/api/v4/futures/usdt/';
 const FM = 0.0002, FT = 0.0005;
-const DEF = { seed: 1000, risk: 1, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 96, cprR: 0.7, testR: 1 };
+const DEF = { seed: 1000, risk: 1, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 96, cprR: 0.7, testR: 1, auto: 'off', autoMax: 3, autoLoss: 2 };
 
 export default {
   async fetch(req, env, ctx) {
@@ -153,6 +155,7 @@ async function onMessage(env, m) {
   if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
   if (/^\/(유효|life)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.life = +cmd[1]; cfg.lifeSet = true; await putJ(env, 'cfg', cfg); return say(env, `새로 등록하는 자리는 ${cfg.life}시간 동안 감시해요.`); }
   if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 1R ${cfg.risk}% (${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT) · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ${cfg.testR < 1 ? '½R' : '1R'} · ${cfg.c}`);
+  if (/^\/(자동|auto|정지|청산)$/.test(cmd[0])) return autoCmd(env, cfg, cmd);
   const Z = await getJ(env, 'zones', []);
   if (/^\/(자리|list)$/.test(cmd[0])) return say(env, Z.length ? Z.map(zLine).join('\n') : '등록된 자리가 없어요.');
   if (/^\/(삭제|del)$/.test(cmd[0])) {
@@ -190,7 +193,7 @@ async function onMessage(env, m) {
     for (const t of tfs) {
       const v = mk.safe[t], ok = sd === '숏' ? v > L : v < L;
       if (!ok || Math.abs(v / L - 1) > 0.12) { skip.push(`${t} ${fmt(v)}`); continue; }
-      const [lo, hi] = lineBand(v); add.push({ sd, lo, hi, ln: t, txt: `${t} SAFE 녹색선 (강사: ${sd === '숏' ? '반등이 막힐 숏 자리, 넘으면 전환 신호' : '지지 전환 자리'})` });
+      const [lo, hi] = lineBand(v); add.push({ sd, lo, hi, ln: t, txt: `${t} SAFE 녹색선 (/녹색선으로 넣은 지표 선)` });
     }
     if (!add.length) return say(env, `${view}\n\n${sd} 자리로 넣을 선이 없어요 (${sd === '숏' ? '현재가 위' : '현재가 아래'}에 있는 선만 넣어요): ${skip.join(' · ')}`);
     return register(env, cfg, add, '녹색선', skip.length ? [`빠진 선 (방향이 안 맞거나 12% 넘게 멂): ${skip.join(' · ')}`] : []);
@@ -284,6 +287,7 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 /일지 — 성적 요약 · 진행 중인 매매 버튼 다시 받기
 /결과 3 1.4 — 일지 3번 결과를 실제 R로 고치기
 /설정 — 지금 설정 보기
+/자동 — 자동매매 상태 · /자동 켜기 · /정지 · /청산(전부 정리+끄기) · /자동 점검 · /자동 연습
 
 시험 신호: 자리에서 CPR 근사 봉이 1H 마감하면 따로 알려요. 기본 1R, /시험 반 → ½R, /시험 1 → 1R.`;
 
@@ -616,12 +620,241 @@ function summary(T) {
   return out.length ? `누적 ${usd >= 0 ? '+' : ''}${usd.toFixed(2)} USDT\n` + out.join('\n') : '아직 끝난 매매가 없어요.';
 }
 
+/* ---------- 자동매매 (Gate 선물) ----------
+   기본은 테스트넷. 실계좌는 Cloudflare 변수 GATE_NET=live + 텔레그램 /자동 실계좌 확인 둘 다 있어야 켜짐.
+   비밀 값: GATE_KEY, GATE_SECRET — 선물 거래 권한만, 출금 권한 없는 키.
+   규칙: 강사 자리 '진입 검토(1H 꼬리 거절 마감)' 신호에서만 시장가 진입 → 즉시 거래소에 하드 손절(조건부 주문)
+         → 2R 절반 지정가 익절 → 체결되면 손절을 본절로 → 나머지 4R. 내 자리·시험 신호는 자동 주문 안 함.
+   안전장치: 동시 포지션 1개 · 하루 cfg.autoMax건 · 하루 손실 −cfg.autoLoss R이면 그날 정지 · 손절 주문 실패 시 즉시 정리 */
+const GATE_TEST = 'https://api-testnet.gateapi.io/api/v4', GATE_LIVE = 'https://api.gateio.ws/api/v4';
+const isLive = env => env.GATE_NET === 'live';
+const hexOf = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+async function gSign(secret, method, path, query, body, ts) {
+  const enc = new TextEncoder();
+  const hb = hexOf(await crypto.subtle.digest('SHA-512', enc.encode(body || '')));
+  const s = [method, '/api/v4' + path, query || '', hb, ts].join('\n');
+  const k = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+  return hexOf(await crypto.subtle.sign('HMAC', k, enc.encode(s)));
+}
+async function gx(env, method, path, query = '', bodyObj = null) {   // 서명된 Gate 요청 (path는 /futures/usdt/... 형태)
+  if (!env.GATE_KEY || !env.GATE_SECRET) throw new Error('GATE_KEY·GATE_SECRET 비밀 값이 없어요');
+  const base = isLive(env) ? GATE_LIVE : GATE_TEST, body = bodyObj ? JSON.stringify(bodyObj) : '';
+  for (let i = 0; ; i++) {
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sign = await gSign(env.GATE_SECRET, method, path, query, body, ts);
+    const r = await fetch(base + path + (query ? '?' + query : ''), { method, body: body || undefined,
+      headers: { KEY: env.GATE_KEY, Timestamp: ts, SIGN: sign, Accept: 'application/json', 'Content-Type': 'application/json', 'user-agent': 'dr-bot' } });
+    const txt = await r.text();
+    if (r.ok) return txt ? JSON.parse(txt) : {};
+    if (i < 2 && (r.status === 429 || r.status >= 500)) { await new Promise(x => setTimeout(x, i ? 4000 : 1500)); continue; }
+    let lab = ''; try { const j = JSON.parse(txt); lab = `${j.label || ''} ${j.message || ''}`.trim(); } catch (e) { lab = txt.slice(0, 120); }
+    throw new Error(`Gate ${method} ${path} ${r.status} ${lab}`);
+  }
+}
+const FU = '/futures/usdt/';
+const pStr = (v, P) => Number(v).toFixed(P);
+const kstDay = (t = Date.now() / 1000) => new Date((t + 9 * 3600) * 1000).toISOString().slice(0, 10);
+async function gPos(env, c) { const p = await gx(env, 'GET', `${FU}positions/${c}`); return { size: +p.size || 0, entry: +p.entry_price || 0, lev: +p.leverage || 0 }; }
+async function gCancelAll(env, c) {
+  const r = [];
+  try { await gx(env, 'DELETE', `${FU}orders`, `contract=${c}`); } catch (e) { r.push('지정가 취소 실패: ' + e.message); }
+  try { await gx(env, 'DELETE', `${FU}price_orders`, `contract=${c}`); } catch (e) { r.push('조건부 취소 실패: ' + e.message); }
+  return r;
+}
+async function gCloseNow(env, c) {   // 포지션 전체 시장가 정리
+  return gx(env, 'POST', `${FU}orders`, '', { contract: c, size: 0, price: '0', tif: 'ioc', close: true, text: 't-dr-close' });
+}
+async function gStop(env, c, d, trig, P, tag) {   // 하드 손절: 마지막 체결가가 trig에 닿으면 포지션 전체 시장가 정리
+  const r = await gx(env, 'POST', `${FU}price_orders`, '', {
+    initial: { contract: c, size: 0, price: '0', tif: 'ioc', close: true, text: `t-dr-${tag}` },
+    trigger: { strategy_type: 0, price_type: 0, price: pStr(trig, P), rule: d > 0 ? 2 : 1 },
+  });
+  return r.id;
+}
+async function gLimit(env, c, size, px, P, tag) {   // 감소 전용 지정가
+  const r = await gx(env, 'POST', `${FU}orders`, '', { contract: c, size, price: pStr(px, P), tif: 'gtc', reduce_only: true, text: `t-dr-${tag}` });
+  return r.id;
+}
+
+async function autoDay(env) { const a = await getJ(env, 'autoDay', {}); return a.d === kstDay() ? a : { d: kstDay(), n: 0, R: 0 }; }
+async function autoStatus(env, cfg) {
+  const A = await getJ(env, 'auto', null), D = await autoDay(env);
+  const net = isLive(env) ? (cfg.autoLive ? '실계좌' : '실계좌 (아직 /자동 실계좌 확인 안 함 → 주문 안 넣음)') : '테스트넷';
+  return [`자동매매: ${cfg.auto === 'on' ? '켜짐 ✅' : '꺼짐 ⏸'} · ${net}`,
+    `키: ${env.GATE_KEY && env.GATE_SECRET ? '있음' : '없음 ⚠ (GATE_KEY·GATE_SECRET)'}`,
+    `오늘 ${D.n}/${cfg.autoMax}건 · ${D.R >= 0 ? '+' : ''}${D.R.toFixed(2)}R (−${cfg.autoLoss}R이면 그날 정지)`,
+    A ? `진행 중: ${A.sd} ${A.cts}계약 · 진입 ${fmt(A.E)} · 손절 ${fmt(A.SL)} · 1차 ${fmt(A.tp1)} · 2차 ${fmt(A.tp2)} · ${A.ph === 'tp1' ? '1차 익절 후 본절 대기' : A.ph}` : '진행 중인 자동 매매 없음',
+  ].join('\n');
+}
+
+// 1H 마감 '진입 검토' 신호에서 호출. 주문 결과를 텔레그램으로 보고. 실패는 예외 대신 보고로 끝냄.
+async function autoEnter(env, cfg, z, sh, mk) {
+  const c = cfg.c, d = z.sd === '롱' ? 1 : -1, P = mk.prec, rep = m => say(env, `🤖 자동매매 #${z.id} ${z.sd}\n${m}`);
+  if (cfg.auto !== 'on') return;
+  if (isLive(env) && !cfg.autoLive) return rep('실계좌 모드인데 /자동 실계좌 확인 을 안 해서 주문 안 넣었어요.');
+  if (!env.GATE_KEY || !env.GATE_SECRET) return rep('키가 없어서 주문 안 넣었어요 (GATE_KEY·GATE_SECRET).');
+  if (await getJ(env, 'auto', null)) return rep('이미 자동 매매가 진행 중이라 패스 (동시 1개).');
+  const D = await autoDay(env);
+  if (D.n >= cfg.autoMax) return rep(`오늘 ${D.n}건 다 써서 패스 (하루 ${cfg.autoMax}건).`);
+  if (D.R <= -cfg.autoLoss) return rep(`오늘 ${D.R.toFixed(2)}R — 손실 한도라 그날 정지.`);
+  try {
+    const pos = await gPos(env, c);
+    if (pos.size !== 0) return rep(`거래소에 이미 포지션(${pos.size}계약)이 있어서 패스. 손으로 연 포지션은 봇이 안 건드려요.`);
+    const acc = await gx(env, 'GET', `${FU}accounts`), avail = +acc.available || 0;
+    const need = sh.cts * mk.qm * sh.E / sh.lev * 1.05 + sh.cts * mk.qm * sh.E * FT * 2;
+    if (avail < need) return rep(`사용 가능 증거금 ${avail.toFixed(2)} < 필요 ${need.toFixed(2)} USDT라 패스.`);
+    await gx(env, 'POST', `${FU}positions/${c}/leverage`, `leverage=${sh.lev}`);   // 0이 아닌 값 = 격리
+  } catch (e) { return rep(`주문 전 점검 실패 — 주문 안 넣었어요.\n${e.message}`); }
+
+  const A = { zid: z.id, sd: z.sd, d, P, ph: 'entering', t: Date.now() / 1000, R1: sh.R1, SL: sh.SL, cts: sh.cts, qm: mk.qm };
+  await putJ(env, 'auto', A);
+  let o;
+  try { o = await gx(env, 'POST', `${FU}orders`, '', { contract: c, size: d * sh.cts, price: '0', tif: 'ioc', text: `t-dr-in${z.id}` }); }
+  catch (e) { await env.DR.delete('auto'); return rep(`진입 주문 실패 — 들어간 것 없음.\n${e.message}`); }
+  const filled = Math.abs(+o.size || 0) - Math.abs(+o.left || 0), E = +o.fill_price || 0;
+  if (!(filled > 0) || !(E > 0)) { await env.DR.delete('auto'); return rep(`진입 주문이 체결 안 됐어요 (${o.finish_as || o.status}). 들어간 것 없음.`); }
+  const risk = (E - sh.SL) * d;
+  if (!(risk > 0)) {   // 체결가가 이미 손절 너머
+    try { await gCloseNow(env, c); } catch (e) {}
+    await env.DR.delete('auto');
+    return rep(`체결가 ${fmt(E, P)}가 손절 ${fmt(sh.SL, P)} 너머라 바로 정리했어요.`);
+  }
+  A.E = E; A.cts = filled; A.tp1 = E + d * 2 * risk; A.tp2 = E + d * 4 * risk;
+  A.half = filled >= 2 ? Math.floor(filled / 2) : filled; A.rest = filled - A.half;
+  A.lossU = risk + FT * E + FT * sh.SL;   // 실계좌 수수료 기준 계약 1개당... (수량 곱 전) 1R 손실 폭
+  try { A.slId = await gStop(env, c, d, sh.SL, P, `sl${z.id}`); }
+  catch (e) {   // 손절을 못 걸면 포지션을 들고 있지 않음
+    let m2 = ''; try { await gCloseNow(env, c); m2 = '포지션은 바로 정리했어요.'; } catch (e2) { m2 = `⚠ 정리도 실패 — Gate에서 직접 닫아 주세요! (${e2.message})`; }
+    await env.DR.delete('auto');
+    return rep(`⚠ 손절 주문을 못 걸었어요 → ${m2}\n${e.message}`);
+  }
+  const warn = [];
+  try { A.tp1Id = await gLimit(env, c, -d * A.half, A.tp1, P, `t1${z.id}`); } catch (e) { warn.push('1차 익절 주문 실패: ' + e.message); }
+  if (A.rest > 0) { try { A.tp2Id = await gLimit(env, c, -d * A.rest, A.tp2, P, `t2${z.id}`); } catch (e) { warn.push('2차 익절 주문 실패: ' + e.message); } }
+  A.ph = 'open'; await putJ(env, 'auto', A);
+  D.n += 1; await putJ(env, 'autoDay', D);
+  // 일지에 자동 기록 (버튼 일지와 같은 형식)
+  const T = await getJ(env, 'trades', []), id = T.reduce((a, t) => Math.max(a, t.id), 0) + 1;
+  const g = p => ((p - E) * d - FT * E - FM * p) / A.lossU;
+  T.push({ id, zid: z.id, kind: '강사', how: '자동', auto: true, sd: z.sd, E, SL: sh.SL, CL: sh.CL, tp1: A.tp1, tp2: A.tp2, R1: sh.R1, mult: sh.mult, r1: g(A.tp1), r2: g(A.tp2), clG: 0, txt: z.txt, tin: Date.now() / 1000, st: 'open', net: isLive(env) ? 'live' : 'test', plan: sh.E });
+  await putJ(env, 'trades', T.slice(-500));
+  A.tid = id; await putJ(env, 'auto', A);
+  return rep([`${isLive(env) ? '실계좌' : '테스트넷'} 진입 ✅ 시장가 ${filled}계약 @ ${fmt(E, P)} (신호 종가 ${fmt(sh.E, P)}, 차이 ${((E - sh.E) * d / sh.E * 100).toFixed(3)}%)`,
+    `하드 손절 ${fmt(sh.SL, P)} 걸림 (조건부 #${A.slId})`,
+    `1차 익절 ${fmt(A.tp1, P)} × ${A.half} · 2차 ${fmt(A.tp2, P)} × ${A.rest}`,
+    `레버리지 ${sh.lev}x 격리 · 1R ${sh.R1.toFixed(2)} USDT · 일지 #${id}`, ...warn].join('\n'));
+}
+
+// 매분: 진행 중인 자동 매매 따라가기 (1차 체결 → 손절 본절로 · 포지션 0 → 결과 기록)
+async function autoWatch(env, cfg) {
+  const A = await getJ(env, 'auto', null);
+  if (!A || !env.GATE_KEY) return;
+  const c = cfg.c, d = A.d, P = A.P, rep = m => say(env, `🤖 자동매매 #${A.zid} ${A.sd}\n${m}`);
+  const pos = await gPos(env, c);
+  if (A.ph === 'entering') {   // 진입 도중 멈췄던 경우
+    if (Date.now() / 1000 - A.t < 120) return;
+    if (pos.size === 0) { await env.DR.delete('auto'); return rep('진입 도중 멈췄던 기록을 지웠어요 (포지션 없음).'); }
+    let m2 = ''; try { await gCancelAll(env, c); await gCloseNow(env, c); m2 = '손절 없이 열린 포지션이라 바로 정리했어요.'; } catch (e) { m2 = `⚠ 정리 실패 — Gate에서 직접 닫아 주세요! ${e.message}`; }
+    await env.DR.delete('auto'); return rep(m2);
+  }
+  if (A.ph === 'open' && A.tp1Id && pos.size !== 0) {
+    const o = await gx(env, 'GET', `${FU}orders/${A.tp1Id}`);
+    if (o.status === 'finished' && o.finish_as === 'filled') {
+      A.ph = 'tp1';
+      try { await gx(env, 'DELETE', `${FU}price_orders/${A.slId}`); } catch (e) {}
+      try { A.slId = await gStop(env, c, d, A.E, P, `be${A.zid}`); A.beOk = true; }
+      catch (e) { A.beOk = false; await rep(`⚠ 본절 손절을 못 걸었어요 — 원래 손절 ${fmt(A.SL, P)}로 다시 거는 중. ${e.message}`); try { A.slId = await gStop(env, c, d, A.SL, P, `sl${A.zid}`); } catch (e2) {} }
+      await putJ(env, 'auto', A);
+      const T = await getJ(env, 'trades', []), t = T.find(x => x.id === A.tid); if (t) { t.st = 'tp1'; await putJ(env, 'trades', T); }
+      return rep(`1차 익절 체결 🎯 ${A.half}계약 @ ${fmt(A.tp1, P)}${A.beOk ? `\n손절을 본절 ${fmt(A.E, P)}로 옮겼어요.` : ''}`);
+    }
+  }
+  if (pos.size !== 0) {
+    if (Math.sign(pos.size) !== d) await rep(`⚠ 포지션 방향이 예상과 달라요 (${pos.size}계약). 확인해 주세요.`);
+    return;
+  }
+  // 포지션 0 → 끝. 남은 주문 정리 + 결과
+  const left = await gCancelAll(env, c);
+  let how = A.ph === 'tp1' ? '1차 후 본절' : '하드 손절', R;
+  const T = await getJ(env, 'trades', []), t = T.find(x => x.id === A.tid);
+  const r1 = t ? t.r1 : 2, r2 = t ? t.r2 : 4, hr = A.cts ? A.half / A.cts : 0.5;
+  if (A.ph === 'tp1') {
+    let full = false; if (A.tp2Id) { try { const o2 = await gx(env, 'GET', `${FU}orders/${A.tp2Id}`); full = o2.finish_as === 'filled'; } catch (e) {} } else full = true;
+    R = full ? hr * r1 + (1 - hr) * r2 : hr * r1; if (full) how = A.tp2Id ? '2차 익절' : '1차 익절(전량)';
+  } else {
+    let tp1 = false; if (A.tp1Id) { try { const o1 = await gx(env, 'GET', `${FU}orders/${A.tp1Id}`); tp1 = o1.finish_as === 'filled'; } catch (e) {} }
+    if (tp1 && !A.tp2Id) { R = r1; how = '1차 익절(전량)'; } else R = -1;
+  }
+  let pnl = null, Ract = null;
+  try {
+    const pc = await gx(env, 'GET', `${FU}position_close`, `contract=${c}&limit=1`);
+    if (pc[0] && +pc[0].time >= A.t - 60) { pnl = +pc[0].pnl; Ract = (+pc[0].pnl_pnl - A.cts * A.qm * A.E * FT * 2) / A.R1; }   // 실계좌 수수료(시장가 기준, 보수적)로 다시 계산
+  } catch (e) {}
+  if (t) { t.st = 'done'; t.R = R; t.res = how + ' (자동)'; t.tout = Date.now() / 1000; t.usd = R * t.R1; t.pnl = pnl; t.Ract = Ract; await putJ(env, 'trades', T); }
+  const D = await autoDay(env); D.R += R; await putJ(env, 'autoDay', D);
+  await env.DR.delete('auto');
+  return rep([`끝 — ${how} · 계획 기준 ${R >= 0 ? '+' : ''}${R.toFixed(2)}R`,
+    Ract !== null ? `실제 체결 기준 ${Ract >= 0 ? '+' : ''}${Ract.toFixed(2)}R (실계좌 수수료로 환산) · 거래소 손익 ${pnl.toFixed(2)} USDT` : '실제 체결 손익은 못 받아왔어요',
+    `오늘 ${D.n}건 · ${D.R >= 0 ? '+' : ''}${D.R.toFixed(2)}R${D.R <= -cfg.autoLoss ? ' → 손실 한도, 오늘은 더 안 들어가요' : ''}`, ...left,
+    t ? summary(T) : ''].join('\n'));
+}
+
+// 텔레그램 명령: /자동 · /자동 켜기 · /자동 끄기 · /정지 · /청산 · /자동 점검 · /자동 연습 · /자동 실계좌 확인 · /자동 건수 3 · /자동 손실 2
+async function autoCmd(env, cfg, cmd) {
+  const a = cmd[0] === '/정지' ? '끄기' : cmd[0] === '/청산' ? '청산' : (cmd[1] || '');
+  if (a === '켜기' || a === 'on') { cfg.auto = 'on'; await putJ(env, 'cfg', cfg); return say(env, `자동매매 켰어요.\n${await autoStatus(env, cfg)}`); }
+  if (a === '끄기' || a === 'off') { cfg.auto = 'off'; await putJ(env, 'cfg', cfg); return say(env, `자동매매 껐어요 — 새 주문은 안 넣어요. 진행 중인 포지션의 손절·익절 주문은 거래소에 그대로 있어요 (/청산 으로 전부 정리).`); }
+  if (a === '건수' && +cmd[2] > 0) { cfg.autoMax = +cmd[2]; await putJ(env, 'cfg', cfg); return say(env, `하루 최대 ${cfg.autoMax}건`); }
+  if (a === '손실' && +cmd[2] > 0) { cfg.autoLoss = +cmd[2]; await putJ(env, 'cfg', cfg); return say(env, `하루 손실 −${cfg.autoLoss}R이면 그날 정지`); }
+  if (a === '실계좌') {
+    if (!isLive(env)) return say(env, '지금은 테스트넷이에요. 실계좌로 바꾸려면 Cloudflare 변수 GATE_NET=live 와 실계좌 키를 먼저 넣어야 해요.');
+    if (cmd[2] !== '확인') return say(env, '실계좌 자동 주문을 켜려면 /자동 실계좌 확인 이라고 보내 주세요. 1R 설정을 먼저 확인하세요 (/설정).');
+    cfg.autoLive = true; await putJ(env, 'cfg', cfg); return say(env, `실계좌 자동 주문 허용.\n${await autoStatus(env, cfg)}`);
+  }
+  if (a === '청산') {
+    const r = await gCancelAll(env, cfg.c); let m = '';
+    try { const p = await gPos(env, cfg.c); if (p.size !== 0) { await gCloseNow(env, cfg.c); m = `포지션 ${p.size}계약 시장가 정리 요청.`; } else m = '열린 포지션 없음.'; } catch (e) { m = `⚠ 정리 실패 — Gate에서 직접 닫아 주세요! ${e.message}`; }
+    cfg.auto = 'off'; await putJ(env, 'cfg', cfg);
+    return say(env, `🧯 청산: 미체결·조건부 주문 취소 · ${m}\n자동매매도 껐어요. 결과 기록은 다음 1분 감시 때 남겨요.${r.length ? '\n' + r.join('\n') : ''}`);
+  }
+  if (a === '점검') {
+    try {
+      const acc = await gx(env, 'GET', `${FU}accounts`), p = await gPos(env, cfg.c);
+      return say(env, `🔑 ${isLive(env) ? '실계좌' : '테스트넷'} 연결 OK\n잔고 ${(+acc.total).toFixed(2)} · 사용 가능 ${(+acc.available).toFixed(2)} ${acc.currency || 'USDT'}\n${cfg.c} 포지션 ${p.size}계약${p.size ? ` @ ${fmt(p.entry)} · ${p.lev}x` : ''}`);
+    } catch (e) { return say(env, `🔑 연결 실패 ❌\n${e.message}\n(키를 Secret으로 넣었는지, 선물 권한이 켜졌는지, 테스트넷 키인지 확인)`); }
+  }
+  if (a === '연습') {   // 테스트넷 전용: 1계약 롱 → 손절 조건부 → 익절 지정가 → 전부 취소·정리. 주문 경로가 다 되는지 확인
+    if (isLive(env)) return say(env, '연습은 테스트넷에서만 돼요.');
+    if (await getJ(env, 'auto', null)) return say(env, '자동 매매가 진행 중이라 연습 안 해요.');
+    const out = [], c = cfg.c;
+    try {
+      const p0 = await gPos(env, c); if (p0.size !== 0) return say(env, `테스트넷에 포지션(${p0.size})이 있어서 연습 안 해요.`);
+      const info = await gate(`contracts/${c}`), P = decimals(info.order_price_round), L = await lastPrice(c);
+      await gx(env, 'POST', `${FU}positions/${c}/leverage`, 'leverage=5'); out.push('① 레버리지 5x 격리 ✅');
+      const o = await gx(env, 'POST', `${FU}orders`, '', { contract: c, size: 1, price: '0', tif: 'ioc', text: 't-dr-drill' });
+      out.push(`② 시장가 롱 1계약 → ${o.finish_as || o.status} @ ${o.fill_price}`);
+      const sl = await gStop(env, c, 1, L * 0.97, P, 'drsl'); out.push(`③ 하드 손절 조건부 ${fmt(L * 0.97, P)} ✅ #${sl}`);
+      const tp = await gLimit(env, c, -1, L * 1.03, P, 'drtp'); out.push(`④ 감소 전용 익절 지정가 ${fmt(L * 1.03, P)} ✅ #${tp}`);
+      const so = await gx(env, 'GET', `${FU}price_orders/${sl}`); out.push(`⑤ 손절 상태 조회: ${so.status} ✅`);
+    } catch (e) { out.push(`❌ ${e.message}`); }
+    out.push(...(await gCancelAll(env, c)));
+    try { const p = await gPos(env, c); if (p.size !== 0) await gCloseNow(env, c); out.push('⑥ 주문 취소·포지션 정리 ✅'); } catch (e) { out.push(`⚠ 정리 실패 — 테스트넷에서 직접 닫아 주세요 ${e.message}`); }
+    try { const p = await gPos(env, c); out.push(`⑦ 남은 포지션 ${p.size}계약`); } catch (e) {}
+    return say(env, `🧪 테스트넷 주문 연습\n${out.join('\n')}`);
+  }
+  return say(env, `${await autoStatus(env, cfg)}\n\n/자동 켜기 · /자동 끄기(=/정지) · /청산 (전부 정리+끄기)\n/자동 점검 (키·잔고 확인) · /자동 연습 (테스트넷 주문 경로 시험)\n/자동 건수 3 · /자동 손실 2`);
+}
+
 /* ---------- 매분 실행 ---------- */
 async function tick(env) {
   if (!env.TG_CHAT) return;
   const cfg = await cfgOf(env); let Z = await getJ(env, 'zones', []);
   const now = Date.now() / 1000; let dirty = false;
   try { await morning(env, cfg, Z, now); } catch (e) {}
+  try { await autoWatch(env, cfg); if (await env.DR.get('autoErr')) await env.DR.delete('autoErr'); } catch (e) {
+    const m = String(e.message || e).slice(0, 300), old = await env.DR.get('autoErr');
+    if (old !== m) { await env.DR.put('autoErr', m); await say(env, `🤖 자동매매 감시 오류 (같은 오류는 한 번만 알려요)\n${m}`); }
+  }
   const live = Z.filter(z => z.exp > now && z.st !== 'done');
   if (live.length !== Z.length) { Z = live; dirty = true; }
   if (!Z.length) { if (dirty) await putJ(env, 'zones', Z); return; }
@@ -635,9 +868,9 @@ async function tick(env) {
     if (!z.near && (dist <= cfg.near || inside)) {
       mk = mk || await market(cfg.c);
       if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) { z.near = true; dirty = true; continue; }
-      const sh = sheet(z, mk, cfg, Z, 'limit');
-      const kb = sh.pass ? null : await planButtons(env, z, sh, z.own ? '내' : '강사', '지정가');
-      await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)${sh.pass ? ' — 패스' : ''}`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sh.text}${sh.pass ? '' : '\n\n지정가를 걸었으면 체결된 뒤 [진입함]을 눌러 주세요 (일지에 자동 기록).'}`, sh.pass ? 3 : 4, kb);
+      const sh = sheet(z, mk, cfg, Z, 'limit'), autoOn = cfg.auto === 'on' && !z.own;
+      const kb = sh.pass || autoOn ? null : await planButtons(env, z, sh, z.own ? '내' : '강사', '지정가');
+      await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)${sh.pass ? ' — 패스' : ''}`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sh.text}${sh.pass ? '' : autoOn ? '\n\n🤖 자동매매 켜짐 — 손으로 넣지 마세요. 1H 마감으로 확인되면 봇이 주문을 넣어요.' : '\n\n지정가를 걸었으면 체결된 뒤 [진입함]을 눌러 주세요 (일지에 자동 기록).'}`, sh.pass ? 3 : 4, kb);
       if (sh.CL) z.cl = sh.CL;
       z.near = true; dirty = true;
     }
@@ -681,8 +914,10 @@ async function tick(env) {
           if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) continue;
           const sh = sheet(z, mk, cfg, Z, 'market', b.c);
           if (sh.pass) { z.st = '진입 검토'; dirty = true; continue; }
-          await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n지정가가 이미 체결됐으면 이 알림은 무시하세요.\n\n${sh.text}\n\n체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저\n\n${draft(z, mk, sh, '1H 마감 확인')}`, 5, await planButtons(env, z, sh, z.own ? '내' : '강사', '1H 마감'));
+          const autoOn = cfg.auto === 'on' && !z.own;
+          await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)${autoOn ? ' — 🤖 자동 주문' : ''}`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n${autoOn ? '자동매매가 켜져 있어서 봇이 바로 주문을 넣어요. 손으로 따로 넣지 마세요.' : '지정가가 이미 체결됐으면 이 알림은 무시하세요.'}\n\n${sh.text}\n\n${autoOn ? '' : '체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저\n\n'}${draft(z, mk, sh, '1H 마감 확인')}`, 5, autoOn ? null : await planButtons(env, z, sh, z.own ? '내' : '강사', '1H 마감'));
           z.st = '진입 검토'; dirty = true;
+          if (autoOn) { await putJ(env, 'zones', Z); await autoEnter(env, cfg, z, sh, mk); }
         } else if (await testSig(z)) dirty = true;
       }
     }
@@ -693,4 +928,4 @@ async function tick(env) {
 }
 
 const fmt = (v, p = 1) => isFinite(v) ? Number(v).toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p }) : '–';
-export { parseZones, levelsIn, coreState, structStop, sheet, parseAiJson, cleanAi };
+export { parseZones, levelsIn, coreState, structStop, sheet, parseAiJson, cleanAi, autoEnter, autoWatch, autoCmd, gSign };
