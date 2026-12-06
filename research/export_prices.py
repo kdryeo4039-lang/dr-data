@@ -8,7 +8,8 @@ JOBS = [("NQ=F", "60m", "730d"), ("NQ=F", "1d", "6y"), ("NQ=F", "1wk", "10y"), (
         ("^NDX", "1d", "max"), ("^NDX", "1wk", "max"),
         ("NQU26.CME", "60m", "730d"), ("NQZ26.CME", "60m", "730d"), ("NQH27.CME", "60m", "730d"), ("NQM26.CME", "60m", "730d"),
         ("NQU26.CME", "1d", "2y"), ("NQZ26.CME", "1d", "2y"), ("NQH27.CME", "1d", "2y"),
-        ("NVDA", "1d", "max"), ("AAPL", "1d", "max"), ("MSFT", "1d", "max"), ("AMZN", "1d", "max"), ("GOOGL", "1d", "max"), ("META", "1d", "max"), ("TSLA", "1d", "max"), ("AMD", "1d", "max"), ("AVGO", "1d", "max"), ("NFLX", "1d", "max"), ("CSCO", "1d", "max"), ("INTC", "1d", "max"), ("ORCL", "1d", "max"), ("QCOM", "1d", "max"), ("MU", "1d", "max"), ("SMCI", "1d", "max"), ("PLTR", "1d", "max"), ("^GSPC", "1d", "max"), ("^SOX", "1d", "max"), ("QQQ", "1d", "max"), ("000660.KS", "1d", "max"), ("005930.KS", "1d", "max"), ("035420.KS", "1d", "max"), ("005380.KS", "1d", "max"), ("035720.KS", "1d", "max"), ("247540.KQ", "1d", "max"), ("086520.KQ", "1d", "max"), ("012450.KS", "1d", "max"), ("042700.KS", "1d", "max"), ("^KQ11", "1d", "max")]
+        ("NVDA", "1d", "max"), ("AAPL", "1d", "max"), ("MSFT", "1d", "max"), ("AMZN", "1d", "max"), ("GOOGL", "1d", "max"), ("META", "1d", "max"), ("TSLA", "1d", "max"), ("AMD", "1d", "max"), ("AVGO", "1d", "max"), ("NFLX", "1d", "max"), ("CSCO", "1d", "max"), ("INTC", "1d", "max"), ("ORCL", "1d", "max"), ("QCOM", "1d", "max"), ("MU", "1d", "max"), ("SMCI", "1d", "max"), ("PLTR", "1d", "max"), ("^GSPC", "1d", "max"), ("^SOX", "1d", "max"), ("QQQ", "1d", "max"), ("000660.KS", "1d", "max"), ("005930.KS", "1d", "max"), ("035420.KS", "1d", "max"), ("005380.KS", "1d", "max"), ("035720.KS", "1d", "max"), ("247540.KQ", "1d", "max"), ("086520.KQ", "1d", "max"), ("012450.KS", "1d", "max"), ("042700.KS", "1d", "max"), ("^KQ11", "1d", "max"),
+        ("BZ=F", "1d", "max"), ("CL=F", "1d", "max"), ("^VIX", "1d", "max"), ("DX-Y.NYB", "1d", "max"), ("KRW=X", "1d", "max"), ("^TNX", "1d", "max"), ("^N225", "1d", "max"), ("GC=F", "1d", "max")]
 for sym, iv, per in JOBS:
     try:
         d = yf.download(sym, period=per, interval=iv, auto_adjust=False, progress=False)
@@ -18,6 +19,6 @@ for sym, iv, per in JOBS:
         d.index = idx.tz_convert("Asia/Seoul") if iv.endswith("m") else d.index
         fn = f"{OUT}/{sym.replace('^','').replace('=','_').replace('.','_')}_{iv}.csv"
         d[["Open", "High", "Low", "Close", "Volume"]].to_csv(fn)
-        print(fn, len(d), d.index[0], d.index[-1, ("BZ=F", "1d", "max"), ("CL=F", "1d", "max"), ("^VIX", "1d", "max"), ("DX-Y.NYB", "1d", "max"), ("KRW=X", "1d", "max"), ("^TNX", "1d", "max"), ("^N225", "1d", "max"), ("GC=F", "1d", "max")])
+        print(fn, len(d), d.index[0], d.index[-1])
     except Exception as e:  # noqa: BLE001
         print("fail", sym, iv, e)
