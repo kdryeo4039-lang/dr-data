@@ -1,0 +1,15 @@
+name: research
+on:
+  workflow_dispatch:
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install yfinance pandas
+      - run: python research/export_prices.py
+      - uses: actions/upload-artifact@v4
+        with: { name: prices, path: out/ }

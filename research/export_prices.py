@@ -1,0 +1,19 @@
+"""연구용 가격 내보내기 (수동 실행). 노라무 작도 역추적에 쓰는 시세를 CSV로 묶어 Actions 아티팩트로 올림.
+시간은 전부 한국 시간(Asia/Seoul)."""
+import os, yfinance as yf, pandas as pd
+OUT = "out"; os.makedirs(OUT, exist_ok=True)
+JOBS = [("NQ=F", "60m", "730d"), ("NQ=F", "1d", "6y"), ("NQ=F", "1wk", "10y"), ("BTC-USD", "1d", "8y"), ("BTC-USD", "1wk", "10y"),
+        ("KRW=X", "1d", "6y"), ("KRW=X", "1wk", "10y"), ("GC=F", "1d", "6y"), ("GC=F", "1wk", "10y"), ("000660.KS", "1d", "6y"),
+        ("000660.KS", "1wk", "10y"), ("^KS11", "1d", "6y"), ("^KS11", "1wk", "10y"), ("BTC-USD", "60m", "730d")]
+for sym, iv, per in JOBS:
+    try:
+        d = yf.download(sym, period=per, interval=iv, auto_adjust=False, progress=False)
+        if isinstance(d.columns, pd.MultiIndex):
+            d.columns = d.columns.get_level_values(0)
+        idx = d.index.tz_localize("UTC") if d.index.tz is None else d.index
+        d.index = idx.tz_convert("Asia/Seoul") if iv.endswith("m") else d.index
+        fn = f"{OUT}/{sym.replace('^','').replace('=','_').replace('.','_')}_{iv}.csv"
+        d[["Open", "High", "Low", "Close", "Volume"]].to_csv(fn)
+        print(fn, len(d), d.index[0], d.index[-1])
+    except Exception as e:  # noqa: BLE001
+        print("fail", sym, iv, e)
