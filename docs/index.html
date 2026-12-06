@@ -190,7 +190,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
 .klist{overflow:auto;flex:1;margin:4px -6px 0}.krow{display:flex;justify-content:space-between;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:13.5px}.krow:hover{background:#161a22}.krow.on{background:#1c2029;font-weight:700}
 .kmain{display:flex;flex-direction:column;gap:12px;min-width:0}.kmain>.card{margin:0}.kline{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:9px 12px;margin:5px 0;border-radius:8px;background:#141820;border-left:3px solid #3a4252}
 .kline.ok{border-left-color:#22c55e}.kline.bad{border-left-color:#ef4444}.kline.warn{border-left-color:#f0b429}.kline small{color:#8b94a5;width:70px}.kline b{font-size:15.5px}.kline span{color:#c9d0db;font-size:13.5px}
-.kstats{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.kqa{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:8px}.kqa .q{background:var(--p2);border-radius:10px;padding:10px 12px}.kqa .q>small{display:block;color:var(--mut);font-size:12.5px}.kqa .q>b{display:block;font-size:17px;margin:3px 0}.kqa .q>span{display:block;font-size:13px;color:#c9d0db;line-height:1.45}.tr{display:inline-block;font-size:11.5px;padding:1px 6px;border-radius:5px;margin-left:6px;vertical-align:1px}.tr.ok{background:rgba(34,197,94,.14);color:#4ade80}.tr.ref{background:#1c2029;color:#9aa3b2}.tr.wait{background:rgba(240,180,41,.14);color:#f0b429}.kcharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.kcharts .card{margin:0}.kcharts h3{margin:0 0 6px;font-size:14px}
+.kstats{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.kqa{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:8px}.kqa .q{background:var(--p2);border-radius:10px;padding:10px 12px}.kqa .q>small{display:block;color:var(--mut);font-size:12.5px}.kqa .q>b{display:block;font-size:17px;margin:3px 0}.kqa .q>span{display:block;font-size:13px;color:#c9d0db;line-height:1.45}.vnote{font-size:12.5px;color:#9aa3b2;margin:6px 0 2px;line-height:1.5}.vline{font-size:12px;color:#9aa3b2;margin:2px 0 6px 84px;line-height:1.45}.tr{display:inline-block;font-size:11.5px;padding:1px 6px;border-radius:5px;margin-left:6px;vertical-align:1px}.tr.ok{background:rgba(34,197,94,.14);color:#4ade80}.tr.ref{background:#1c2029;color:#9aa3b2}.tr.bad{background:rgba(239,68,68,.14);color:#f87171}.tr.wait{background:rgba(240,180,41,.14);color:#f0b429}.kcharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.kcharts .card{margin:0}.kcharts h3{margin:0 0 6px;font-size:14px}
 .pbar{display:grid;grid-template-columns:110px 1fr 60px;align-items:center;gap:6px;font-size:12.5px;margin:3px 0}.pbar i{display:block;height:10px;border-radius:3px}.pbar em{font-style:normal;text-align:right}
 @media(max-width:900px){.kgrid{grid-template-columns:minmax(0,1fr)}.kside{position:static;max-height:320px}}
 .tbl a{color:#7cc4ff;text-decoration:none}.tbl a:hover{text-decoration:underline}
@@ -259,7 +259,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
       <button class="btn" id="clearPos">포지션선 지우기</button>
     </div>
     <div class="bar">
-      <span class="mut" style="font-size:12.5px">자동</span>
+      <span class="mut" style="font-size:12.5px" title="자동 작도 자리는 백테스트에서 우위가 없었어요 (수수료 포함 0 근처). 참고용.">자동 <span class="tr wait">참고</span></span>
       <div class="seg" id="autoT"><button data-a="box">날봉 박스·7선</button><button data-a="fib">피보·클러스터</button><button data-a="ob">DR OB</button><button data-a="tr">빗각·수평</button></div>
       <label class="ck"><input type="checkbox" id="aUsed"> 쓴 레벨도</label>
       <button class="btn" id="aCfgBtn">자동 설정</button>
@@ -427,7 +427,8 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
 </section>
 <section class="page" id="pg-analysis" hidden>
   <div class="card" style="margin-bottom:12px">
-    <div class="row sb"><h2 id="anTitle" style="margin:0">오늘의 결론</h2><div class="row"><span class="mut" id="anTime" style="font-size:12.5px"></span><button class="btn sm" id="anRun">다시 분석</button><button class="btn sm pri" id="anCh">챌린지 일지에 채우기</button></div></div>
+    <div class="row sb"><h2 id="anTitle" style="margin:0">자동 결론 (강의 규칙)</h2><div class="row"><span class="mut" id="anTime" style="font-size:12.5px"></span><button class="btn sm" id="anRun">다시 분석</button><button class="btn sm pri" id="anCh">챌린지 일지에 채우기</button></div></div>
+    <div class="vnote"><span class="tr wait">미검증</span> 강의 규칙(날봉 7선 → 4H SAFE → 1H 피보 클러스터)을 그대로 코드로 옮긴 자동 결론이에요. 같은 규칙을 BTC·ETH 4년에 돌려 본 백테스트는 건당 −0.2~+0.1R로 <b>우위가 없었어요</b>. 공부·복기용으로 보고, 진입 근거로는 강사 자리(자리·일지)를 쓰세요.</div>
     <div id="anSum" class="ansum"></div>
   </div>
   <div class="card anstep"><div class="anh"><span class="anno">1</span><h2>날봉 · 국면 규정</h2><span class="mut">7선 · 매물대 박스 (코어 마지막 편, 3화)</span></div><div class="angrid"><div class="anc" id="anD"></div><div class="ant" id="anDt"></div></div></div>
@@ -1051,9 +1052,9 @@ function regRow(R,label){if(!R||!R.now)return`<div class="rrow"><b>${label}</b><
   const say=ra.say;
   return`<div class="rrow"><b>${label}</b><span class="mut">개별 종목 환경</span><b class="big ${cl}">${esc(ra.v)}</b><span class="mut">지표 ${m.up}↑ / ${m.down}↓ · ${esc(m.date)}</span>
     <span>${chip(f[0],`20일선 위 ${m.p20}%`)}${chip(f[1],`60일선 위 ${m.p60}%`)}${chip(f[2],`120일선 위 ${m.p120}%`)}${chip(f[3],`ADR20 ${m.adr20}`)}${chip(f[4],`신고-신저 ${m.nhnl>0?'+':''}${m.nhnl}`)}</span>
-    <span>${idx}</span><small>${esc(say)}</small></div>`}
+    <span>${idx}</span><small>${esc(say)}</small>${VT.j?`<div class="vnote" style="margin:4px 0 0">${vReg(label==='미국'?'us':'kr',ra)}</div>`:''}</div>`}
 async function renderRegime(){const el=$('#regBar');if(!el)return;if(S.market!=='stock'){el.hidden=true;return}el.hidden=false;
-  try{const R=await ddGet('regime.json'),v=R.vix;const kr=/^(KR200|SAMSUNG|SKHYNIX|SKHY|SKSQUARE)/.test(S.contract);
+  try{await vGet();const R=await ddGet('regime.json'),v=R.vix;const kr=/^(KR200|SAMSUNG|SKHYNIX|SKHY|SKSQUARE)/.test(S.contract);
     const rows=kr?[[R.kr,'한국'],[R.us,'미국']]:[[R.us,'미국'],[R.kr,'한국']];
     el.innerHTML=`<div class="row sb"><h3 style="margin:0;font-size:14px">시장 레짐 <small class="mut">개별 종목보다 먼저 · ${esc(R.updated||'')}</small></h3>${v?`<span>VIX <b>${v.close}</b> <small class="mut">${esc(v.level)} · 1년 중 ${v.pct1y}% 위치</small></span>`:''}</div>`+rows.map(([x,l])=>regRow(x,l)).join('')+
       (/^(NAS100|SPX500|US30|US2000|KR200|JPN225|HK50|GER40|UK100|QQQ|SPY)_/.test(S.contract)?`<p style="margin:6px 0 0;font-size:13px"><b class="warn">지수 매매</b> — 위 “개별 종목 환경”은 종목을 살 때 보는 거예요. 지수 롱·숏은 <b>지수 강세·약세</b> 줄과 차트의 ①②③ 판정을 따르세요.</p>`:'')+`<small class="mut">개별 종목 환경 = 시총 상위 종목(한국 300, 미국 S&P 500) 중 몇 %가 이평선 위인지 · ↑ 4개 이상 우호, 1개 이하 비우호 · 매일 장 마감 뒤 자동 수집</small>`}
@@ -1097,6 +1098,14 @@ $('#kMkt').addEventListener('click',e=>{const b=e.target.closest('[data-km]');if
 $('#kView').addEventListener('click',e=>{const b=e.target.closest('[data-kv]');if(!b||b.dataset.kv===KS.view)return;KS.view=b.dataset.kv;store.set('kView',KS.view);kLoad()});
 $('#kPer').addEventListener('click',e=>{const b=e.target.closest('[data-kp]');if(!b)return;KS.per=+b.dataset.kp;store.set('kPer',KS.per);kBigDraw()});
 ['kE20','kE60','kE120','kHL'].forEach(id=>$('#'+id).addEventListener('change',kBigDraw));
+const VT={j:null,t:0};async function vGet(){if(VT.j&&Date.now()-VT.t<600e3)return VT.j;try{VT.j=await ddGet('validate.json',600e3);VT.t=Date.now()}catch(e){VT.j=null}return VT.j}
+function vRs(mkt){const v=VT.j&&VT.j.rs&&VT.j.rs[mkt];if(!v||!v.groups)return'<span class="tr wait">미검증</span> 검증 결과를 아직 못 받았어요 (주 1회 수집).';const g=v.groups,S=g['강함'],W=g['약함'],sp=S.m21-W.m21,good=sp>0.3&&v.win/v.dates>=0.55,bad=sp<-0.3&&v.win/v.dates<=0.45;
+  return`<span class="tr ${good?'ok':bad?'bad':'ref'}">${good?'검증: 맞음':bad?'검증: 반대로 나옴':'검증: 차이 작음'}</span> 과거 ${v.from.slice(0,4)}~${v.to.slice(0,4)} ${v.stocks}종목: '강함' 다음 1개월 업종 대비 평균 ${sgn(S.m21,2)}% (업종보다 더 오른 비율 ${S.hit21}%), '약함'은 ${sgn(W.m21,2)}%. 날짜별로 강함 쪽이 이긴 달 ${v.win}/${v.dates}.${good?'':' 차이가 작아서 이 판정만으로 고를 근거는 약해요.'}`}
+function vReg(mkt,ra){const v=VT.j&&VT.j.regime&&VT.j.regime[mkt];if(!v||!v.index)return'<span class="tr wait">미검증</span>';const [nm,x]=Object.entries(v.index)[0],key=/지수 약세/.test(ra.v)?'우호+지수 약세':/지수 강세/.test(ra.v)?'비우호+지수 강세':ra.v,a=x[key],b=x['전체'];
+  if(!a||a.m20==null)return`<span class="tr wait">미검증</span> 과거에 이런 경우가 너무 적어요 (${a?a.n:0}일).`;const diff=a.m20-b.m20,want={'우호':1,'비우호':-1,'우호+지수 약세':-1,'비우호+지수 강세':-1}[key]||0,big=Math.abs(diff)>=0.5,lab=!want?['참고','ref']:!big?['검증: 차이 작음','ref']:Math.sign(diff)===want?['검증: 맞음','ok']:['검증: 반대로 나옴','bad'];
+  return`<span class="tr ${lab[1]}">${lab[0]}</span> 과거 ${v.from.slice(0,4)}~${v.to.slice(0,4)} ${nm}: '${key}'였던 ${a.n}일 뒤 20거래일 평균 ${sgn(a.m20,2)}% (오른 비율 ${a.up20}%) vs 모든 날 평균 ${sgn(b.m20,2)}% (${b.up20}%). 이웃한 날끼리 겹치고 지금 종목 목록 기준이라 실제보다 좋게 나올 수 있어요.`}
+function vVal(mkt){const v=VT.j&&VT.j.value&&VT.j.value[mkt];if(v&&v.avg)return`<span class="tr ${(v.avg['싼']||0)>(v.avg['비싼']||0)?'ok':'ref'}">전진 검증 ${v.scored}회</span> 판정 3개월 뒤 시장 평균 대비: 싼 ${sgn(v.avg['싼'],2)}% · 보통 ${sgn(v.avg['보통'],2)}% · 비싼 ${sgn(v.avg['비싼'],2)}%`;
+  return`<span class="tr wait">미검증</span> 그때그때의 PER 기록이 공짜 자료에 없어서 과거로는 못 재요. 매주 판정을 저장해 두고 3개월 뒤부터 채점해요${v&&v.firstScore?` (첫 채점 ${v.firstScore})`:''}.`}
 function regAdj(R){const m=R&&R.now;if(!m)return null;const ix=Object.values(R.index||{}),weak=ix.length&&ix.every(x=>!x.above60&&!x.above120),strong=ix.length&&ix.every(x=>x.above60&&x.above120);
   if(m.verdict==='우호'&&weak)return{v:'우호(종목 폭) · 지수 약세',say:'종목 다수는 버티지만 지수는 약세 — 대형주가 끌어내리는 중. 강한 개별 종목만, 지수 따라가는 매수는 조심',cls:'warn'};
   if(m.verdict==='비우호'&&strong)return{v:'비우호(종목 폭) · 지수 강세',say:'지수는 소수 대형주가 끌어올리는 중 — 대부분 종목은 약함. 지수 주도주 말고는 조심',cls:'warn'};
@@ -1111,14 +1120,15 @@ async function kShow(code){const L=KS.L[KS.mkt],r=L.find(x=>x.code===code)||L[0]
   if(KS.view==='chart'){kBigDraw();return}
   // 기업 분석: 지금 상황 3줄
   let R=null;try{R=(await ddGet('regime.json'))[us?'us':'kr']}catch(e){}
+  await vGet();
   const lines=[],ra=regAdj(R);
-  if(ra)lines.push(['시장 레짐',`${ra.v} — 지표 ${R.now.up}↑ / ${R.now.down}↓`,ra.say,ra.cls]);
+  if(ra)lines.push(['시장 레짐',`${ra.v} — 지표 ${R.now.up}↑ / ${R.now.down}↓`,ra.say,ra.cls,vReg(KS.mkt,ra)]);
   if(r.rs20!=null){const s=r.rs20>0&&r.rs60>0?['업종보다 강함 — 같은 업종에서 앞서가는 종목','ok']:r.rs20<0&&r.rs60<0?['같은 업종에 더 잘 가는 종목이 있다는 뜻 — 굳이 이걸 살 이유는 약함','bad']:['단기·중기가 엇갈림 — 방향 확인 필요','warn'];
-    lines.push(['상대강도',`${r.rsBase} 대비 20일 ${sgn(r.rs20,1)}% · 60일 ${sgn(r.rs60,1)}% ${r.rs20>0&&r.rs60>0?'앞섬':r.rs20<0&&r.rs60<0?'뒤처짐':'엇갈림'}`,s[0],s[1]])}
+    lines.push(['상대강도',`${r.rsBase} 대비 20일 ${sgn(r.rs20,1)}% · 60일 ${sgn(r.rs60,1)}% ${r.rs20>0&&r.rs60>0?'앞섬':r.rs20<0&&r.rs60<0?'뒤처짐':'엇갈림'}`,s[0],s[1],vRs(KS.mkt)])}
   if(r.per!=null){const cheap=r.per>0&&r.per<(us?15:10)&&r.roe>(us?15:10),dear=(r.per>(us?40:30)||r.per<0)&&(r.roe==null||r.roe<10);
-    lines.push(['밸류',`PER ${(+r.per).toFixed(1)}배${r.roe!=null?` · ROE ${r.roe}%`:''}`,cheap?'버는 힘에 비해 값이 싼 구간 — 길게 보는 쪽이 유리':dear?'버는 힘에 비해 비싼 구간 — 기대가 먼저 들어가 있음':'보통 수준',cheap?'ok':dear?'bad':''])}
+    lines.push(['밸류',`PER ${(+r.per).toFixed(1)}배${r.roe!=null?` · ROE ${r.roe}%`:''}`,cheap?'버는 힘에 비해 값이 싼 구간 — 길게 보는 쪽이 유리':dear?'버는 힘에 비해 비싼 구간 — 기대가 먼저 들어가 있음':'보통 수준',cheap?'ok':dear?'bad':'',vVal(KS.mkt)])}
   else if(us&&!r.infoT)lines.push(['밸류','재무 받는 중','하루에 일부씩 받아요 (며칠 안에 다 채워짐)','']);
-  $('#kNow').innerHTML='<p class="mut" style="margin:0 0 6px;font-size:13px">오늘 이것부터 보면 됩니다</p>'+lines.map(([a,b,c,k])=>`<div class="kline ${k}"><small>${a}</small><b>${esc(b)}</b><span>→ ${esc(c)}</span></div>`).join('')+`<p class="mut" style="font-size:12px;margin:6px 0 0">판정 문구는 공개된 일반 기준이에요${us?' (미국은 PER 15 미만·ROE 15% 초과를 싼 쪽, PER 40 초과를 비싼 쪽으로 봄)':''}. 매매 결정은 차트 ①②③ 규칙으로.</p>`;
+  $('#kNow').innerHTML='<p class="mut" style="margin:0 0 6px;font-size:13px">오늘 이것부터 보면 됩니다</p>'+lines.map(([a,b,c,k,v])=>`<div class="kline ${k}"><small>${a}</small><b>${esc(b)}</b><span>→ ${esc(c)}</span></div>${v?`<div class="vline">${v}</div>`:''}`).join('')+`<p class="mut" style="font-size:12px;margin:6px 0 0">판정 문구는 공개된 일반 기준이에요${us?' (미국은 PER 15 미만·ROE 15% 초과를 싼 쪽, PER 40 초과를 비싼 쪽으로 봄)':''}. 매매 결정은 차트 ①②③ 규칙으로.</p>`;
   const f2=v=>v==null?'–':(+v).toFixed(v>=100?0:1);
   $('#kStats').innerHTML=(us?[['현재가',pxTxt(r.close),`전일 ${sgn(r.chg,2)}%`],['시가총액',usd(r.mcap),r.mkt],['1개월',r.r1m!=null?sgn(r.r1m,1)+'%':'–',''],['3개월',r.r3m!=null?sgn(r.r3m,1)+'%':'–',''],['6개월',r.r6m!=null?sgn(r.r6m,1)+'%':'–',''],
       ['변동성',r.vol!=null?r.vol+'%':'–','60일 연율화'],['PER',f2(r.per),r.per_e?`추정 ${f2(r.per_e)}`:''],['PBR',f2(r.pbr),''],['ROE',r.roe!=null?r.roe+'%':'–',''],['차입금/자본',r.debt!=null?Math.round(r.debt)+'%':'–','이자 붙는 빚 ÷ 자본'],['배당수익률',r.div!=null?r.div+'%':'–','최근 1년'],['기관 보유',r.inst!=null?r.inst+'%':'–','발행주식 중'],['공매도 비율',r.short!=null?r.short+'%':'–','유통주식 중']]
@@ -1163,7 +1173,7 @@ function kCharts(D,r){
   const pv=peers.map(p=>({n:us?p.code:p.name,v:p.r1m??0,me:p.code===r.code})),m2=Math.max(1,...pv.map(p=>Math.abs(p.v)));
   $('#kPeers').innerHTML=pv.length>1?`<div style="display:flex;gap:16px;margin-bottom:8px"><div><small class="mut">20일 상대강도</small><br><b class="${r.rs20>=0?'up':'dn'}" style="font-size:20px">${sgn(r.rs20,1)}%</b></div><div><small class="mut">60일 상대강도</small><br><b class="${r.rs60>=0?'up':'dn'}" style="font-size:20px">${sgn(r.rs60,1)}%</b></div></div>`+
     pv.map(p=>`<div class="pbar"><span${p.me?' style="color:#f0b429;font-weight:700"':''}>${esc(p.n)}</span><i style="width:${Math.abs(p.v)/m2*45}%;${p.v<0?'margin-left:auto;margin-right:50%':'margin-left:50%'};background:${p.me?'#f0b429':p.v<0?'#ef4444':'#22c55e'}"></i><em class="${p.v>=0?'up':'dn'}">${sgn(p.v,1)}%</em></div>`).join('')+`<small class="mut">1개월 수익률 · ${us?'같은 세부 업종(없으면 같은 섹터) 시총 큰 순':'네이버 같은 업종 비교 종목 중 수집 범위 안에 있는 것만'}</small>`:`<p class="mut">같은 업종 비교 종목이 수집 범위 밖이에요${us&&r.rsBase!=='업종'?' (ETF·비상장 등은 S&P 500 평균과 비교)':''}</p>`}
-async function kRegime(){try{const R=await ddGet('regime.json'),v=R.vix;$('#kReg').innerHTML=`<div class="row sb"><h2 style="margin:0">시장 레짐 <small class="mut">개별 종목보다 먼저</small></h2>${v?`<span>VIX <b>${v.close}</b> <small class="mut">${esc(v.level)}</small></span>`:''}</div>`+regRow(R.kr,'한국')+regRow(R.us,'미국')}catch(e){$('#kReg').innerHTML='<p class="mut">시장 레짐 데이터 없음</p>'}}
+async function kRegime(){try{await vGet();const R=await ddGet('regime.json'),v=R.vix;$('#kReg').innerHTML=`<div class="row sb"><h2 style="margin:0">시장 레짐 <small class="mut">개별 종목보다 먼저</small></h2>${v?`<span>VIX <b>${v.close}</b> <small class="mut">${esc(v.level)}</small></span>`:''}</div>`+regRow(R.kr,'한국')+regRow(R.us,'미국')}catch(e){$('#kReg').innerHTML='<p class="mut">시장 레짐 데이터 없음</p>'}}
 async function kDisc(){try{const J=await ddGet('disclosures.json',600e3),all=$('#kDiscAll').checked,rows=all?J.rows:J.big;
   $('#kDisc').innerHTML='<tr><th>날짜</th><th>회사</th><th>종류</th><th>내용</th><th style="text-align:right">금액</th><th style="text-align:right">규모 대비</th><th style="text-align:right">직전 대비</th><th>상대방</th></tr>'+(rows||[]).map(r=>`<tr><td>${r.d.slice(4,6)}.${r.d.slice(6)}</td><td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${r.no}" target="_blank" rel="noopener">${esc(r.corp)}</a>${r.sub?' <small class="mut">자회사</small>':''}</td><td>${esc(r.cat)}</td><td>${esc(r.what||'')}</td>
     <td style="text-align:right">${r.amt!=null?r.amt.toLocaleString()+'억':'<span class="mut">비공개</span>'}</td><td style="text-align:right">${r.ratio!=null?`<b class="${r.ratio>=30?'ok':''}">${r.ratio}%</b> <small class="mut">${esc(r.base||'')}</small>`:'–'}</td>
@@ -2456,7 +2466,7 @@ function trend4h(H){
   return{arr,st,dir:up>=2&&up>dn?'상승':dn>=2&&dn>up?'하락':'중립',e20,e60,e120,above:L>e20[k]};
 }
 async function runAnalysis(){
-  if(!LW)return;const g=++AN.g;$('#anTitle').textContent=`오늘의 결론 · ${S.contract.slice(0,-5)}`;
+  if(!LW)return;const g=++AN.g;$('#anTitle').textContent=`자동 결론 (강의 규칙) · ${S.contract.slice(0,-5)}`;
   if(!AN.res)$('#anSum').innerHTML='<p class="mut">날봉 → 4H → 1H 순서로 분석하는 중…</p>';
   try{
     const [D,H4,H1,M15]=await Promise.all(['1d','4h','1h','15m'].map(tf=>obBars(tf)));
@@ -2710,7 +2720,7 @@ function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.region
   // 4. 6개월 전망 (과거 기록)
   const F=m.fc, fill=RE2.E.fill||{}, filling=fill.need&&fill.have<fill.need;
   if(F&&F.all){const A=F.all,B=F.base,enough=A.n>=40&&!filling;
-    Q.push(['6개월 뒤 오를 확률?',enough?`오름 ${A.up}% · 내림 ${A.dn}%`:'기록 쌓는 중',`${enough?'':`(아직 사례가 적어 임시값: 오름 ${A.up}% · 내림 ${A.dn}%) `}과거에 같은 단지 가격이 '${F.qb}'${F.used==='흐름+거래량'&&F.vb?`·${F.vb}`:''}였던 ${A.n}번(전국 44곳, ${F.from.slice(0,4)}.${F.from.slice(4)}~${F.to.slice(0,4)}.${F.to.slice(4)}) 중 6개월 뒤 같은 단지 가격이 오른 비율이에요. 보통 ${sgn(A.p25,1)}~${sgn(A.p75,1)}%, 가운데값 ${sgn(A.med,1)}%. 모든 경우를 합친 기본값은 오름 ${B.up}%.${F.local?` 이 지역만 보면 ${F.local.n}번 중 오름 ${F.local.up}%.`:''} 이웃한 달끼리 겹쳐서 실제로 독립된 사례는 훨씬 적고, 금리·공급(미분양)은 아직 안 들어갔어요.${filling?` 지금 과거 기록을 쌓는 중이라(${fill.have}/${fill.need}) 숫자가 바뀔 수 있어요.`:''}`,enough?'ref':'wait']);}
+    const FC=RE2.E.fcCheck,fcGood=FC&&FC.hit-FC.baseHit>=2;Q.push(['6개월 뒤 오를 확률?',enough?`오름 ${A.up}% · 내림 ${A.dn}%`:'기록 쌓는 중',`${enough?'':`(아직 사례가 적어 임시값: 오름 ${A.up}% · 내림 ${A.dn}%) `}과거에 같은 단지 가격이 '${F.qb}'${F.used==='흐름+거래량'&&F.vb?`·${F.vb}`:''}였던 ${A.n}번(전국 44곳, ${F.from.slice(0,4)}.${F.from.slice(4)}~${F.to.slice(0,4)}.${F.to.slice(4)}) 중 6개월 뒤 같은 단지 가격이 오른 비율이에요. 보통 ${sgn(A.p25,1)}~${sgn(A.p75,1)}%, 가운데값 ${sgn(A.med,1)}%. 모든 경우를 합친 기본값은 오름 ${B.up}%.${F.local?` 이 지역만 보면 ${F.local.n}번 중 오름 ${F.local.up}%.`:''} 이웃한 달끼리 겹쳐서 실제로 독립된 사례는 훨씬 적고, 금리·공급(미분양)은 아직 안 들어갔어요.${RE2.E.fcCheck?` <b>검증:</b> ${RE2.E.fcCheck.cut.slice(0,4)}.${RE2.E.fcCheck.cut.slice(4)} 이전 사례로 만든 확률을 그 뒤 ${RE2.E.fcCheck.test}번에 맞춰 보니 방향 적중 ${RE2.E.fcCheck.hit}% (과거에 더 많았던 쪽으로만 찍었을 때 ${RE2.E.fcCheck.baseHit}%).${RE2.E.fcCheck.hit-RE2.E.fcCheck.baseHit<2?' 기본값보다 나은 게 없어서 이 확률은 참고만 하세요.':''}`:''}${filling?` 지금 과거 기록을 쌓는 중이라(${fill.have}/${fill.need}) 숫자가 바뀔 수 있어요.`:''}`,enough&&fcGood?'ok':enough?'ref':'wait']);}
   else Q.push(['6개월 뒤 오를 확률?','과거 기록 쌓는 중',`5년 치 실거래를 나눠 받는 중이에요${fill.need?` (${fill.have}/${fill.need})`:''}. 다 모이면 '지금과 비슷했던 때 6개월 뒤 어땠나'를 보여줘요.`,'wait']);
   // 5. 전세 vs 월세
   const rate=+(store.get('reRate',2.8)), cv=m.cv;

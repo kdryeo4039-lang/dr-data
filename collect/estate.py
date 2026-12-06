@@ -201,6 +201,35 @@ def summarize(rows):
             "med": round(st.median(f), 1), "p25": pct(0.25), "p75": pct(0.75)}
 
 
+def check_fc(obs):
+    """확률 칸 검증: 앞 기간 사례로 만든 확률을 뒤 기간 사례에 맞춰 봄. 앞 기간의 6개월 뒤 결과가 뒤 기간에 겹치지 않게 6개월 띄움."""
+    if len(obs) < 200:
+        return None
+    mi = lambda ym: int(ym[:4]) * 12 + int(ym[4:]) - 1  # noqa: E731
+    yms = sorted({o["ym"] for o in obs})
+    cut = yms[int(len(yms) * 0.6)]
+    train = [o for o in obs if mi(o["ym"]) <= mi(cut) - 6]
+    test = [o for o in obs if o["ym"] >= cut]
+    if len(train) < 100 or len(test) < 50:
+        return None
+    p0 = sum(o["f"] > 0 for o in train) / len(train)
+    pb = {}
+    for o in train:
+        pb.setdefault(qb(o["q"]), []).append(o["f"] > 0)
+    hit = bhit = br = bbr = 0
+    for o in test:
+        g = pb.get(qb(o["q"]), [])
+        p = sum(g) / len(g) if len(g) >= 20 else p0
+        y = o["f"] > 0
+        hit += (p >= 0.5) == y
+        bhit += (p0 >= 0.5) == y
+        br += (p - y) ** 2
+        bbr += (p0 - y) ** 2
+    n = len(test)
+    return {"train": len(train), "test": n, "cut": cut, "hit": round(hit / n * 100, 1), "baseHit": round(bhit / n * 100, 1),
+            "brier": round(br / n, 3), "baseBrier": round(bbr / n, 3), "testUp": round(sum(o["f"] > 0 for o in test) / n * 100, 1)}
+
+
 def outlook(code, q_now, v_now, obs):
     if q_now is None:
         return None
@@ -295,7 +324,7 @@ def regions():
         print("ok", name, len(series))
     save("state/re_cache.json", {"c": cache})
     have = sum(1 for k, v in cache.items() if v.get("v") == 2)
-    save("estate.json", {"regions": out, "obsN": len(obs), "fill": {"have": have, "need": len(REGIONS) * len(ms)},
+    save("estate.json", {"regions": out, "obsN": len(obs), "fill": {"have": have, "need": len(REGIONS) * len(ms)}, "fcCheck": check_fc(obs),
                          "note": "전용 60~85㎡ 기준 3개월 중위가(참고용). cxQ/cxY = 같은 단지·같은 면적끼리 비교한 매매 3개월/1년 변화율, jxQ/jxY = 전세. "
                                  "cv = 전월세 전환율(같은 단지 전세·월세 짝, 최근 3개월). fc = 과거 비슷한 흐름 뒤 6개월 같은 단지 가격 변화(모든 지역·달 모음)"})
 

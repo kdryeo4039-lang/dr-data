@@ -53,6 +53,11 @@ jobs:
         run: python kr.py stocks disc
         timeout-minutes: 30
         continue-on-error: true
+      - name: 판정 검증 (상대강도·레짐 백테스트는 주 1회, 밸류 판정 기록은 매번)
+        working-directory: collect
+        run: python validate.py
+        timeout-minutes: 25
+        continue-on-error: true
       - name: 부동산 (실거래가·청약)
         if: github.event.schedule != '20 22 * * 1-5'
         working-directory: collect
