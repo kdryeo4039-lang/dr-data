@@ -126,6 +126,7 @@ def stocks():
             import json
             with open(json_path, "w", encoding="utf-8") as f:
                 json.dump({"code": code, "name": s.get("name"), "d": [d.strftime("%Y-%m-%d") for d in df.index], "c": c,
+                           "o": [float(x) for x in df["o"]], "h": [float(x) for x in df["h"]], "l": [float(x) for x in df["l"]],
                            "v": [float(x) for x in df["v"]], "flows": flows, "peers": v["peers"], "desc": v["desc"]}, f, ensure_ascii=False, separators=(",", ":"))
         except Exception as e:  # noqa: BLE001
             print("skip", code, e)

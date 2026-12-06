@@ -42,6 +42,11 @@ jobs:
         working-directory: collect
         run: python f13.py
         continue-on-error: true
+      - name: 미국 주식 (S&P 500 + Gate 주식 선물 · 일봉·재무·업종 상대강도)
+        working-directory: collect
+        run: python us.py
+        timeout-minutes: 25
+        continue-on-error: true
       - name: 한국 주식 · 공시
         if: github.event.schedule != '20 22 * * 1-5'
         working-directory: collect
