@@ -11,8 +11,8 @@ import requests
 from common import get, save, load, DATA, KST
 
 NOW = dt.datetime.now(KST)
-INFO_PER_RUN = 160      # 한 번에 새로 받는 재무 수
-INFO_BUDGET = 9 * 60    # 재무 받기 시간 한도(초)
+INFO_PER_RUN = 400      # 한 번에 새로 받는 재무 수 (첫 실행 160개에 4분 — 요청 한도 안)
+INFO_BUDGET = 10 * 60   # 재무 받기 시간 한도(초)
 YF2GICS = {"Technology": "Information Technology", "Financial Services": "Financials", "Healthcare": "Health Care",
            "Consumer Cyclical": "Consumer Discretionary", "Consumer Defensive": "Consumer Staples", "Basic Materials": "Materials",
            "Communication Services": "Communication Services", "Industrials": "Industrials", "Energy": "Energy",
@@ -86,7 +86,7 @@ def main():
                 print("가격 불일치로 뺌", t, round(c, 2), gp)
                 del px[t]
     cache = (load("state/us_info.json", {}) or {}).get("i", {})
-    order = sorted(px, key=lambda t: (t not in gate, (cache.get(t) or {}).get("t", "")))   # Gate 종목 먼저, 오래된 것 먼저
+    order = sorted(px, key=lambda t: ((cache.get(t) or {}).get("t", ""), t not in gate, t not in sp))   # 오래된(없는) 것 먼저, 그중 Gate·S&P 겹치는 종목 먼저
     t0, n_new = time.time(), 0
     for t in order:
         if n_new >= INFO_PER_RUN or time.time() - t0 > INFO_BUDGET:
