@@ -19,6 +19,6 @@ for sym, iv, per in JOBS:
         d.index = idx.tz_convert("Asia/Seoul") if iv.endswith("m") else d.index
         fn = f"{OUT}/{sym.replace('^','').replace('=','_').replace('.','_')}_{iv}.csv"
         d[["Open", "High", "Low", "Close", "Volume"]].to_csv(fn)
-        print(fn, len(d), d.index[0], d.index[-1])
+        print(fn, len(d), d.index[0], d.index[-1, ("0009K0.KQ", "1d", "3y"), ("003490.KS", "1d", "3y"), ("010120.KS", "1d", "3y"), ("011210.KS", "1d", "3y"), ("017670.KS", "1d", "3y"), ("025540.KS", "1d", "3y"), ("028050.KS", "1d", "3y"), ("028300.KQ", "1d", "3y"), ("035510.KS", "1d", "3y"), ("047050.KS", "1d", "3y"), ("093370.KS", "1d", "3y"), ("095700.KQ", "1d", "3y"), ("114190.KQ", "1d", "3y"), ("114800.KS", "1d", "3y"), ("131290.KQ", "1d", "3y"), ("204270.KQ", "1d", "3y"), ("264850.KQ", "1d", "3y"), ("307180.KQ", "1d", "3y"), ("307950.KS", "1d", "3y"), ("402490.KQ", "1d", "3y"), ("418550.KQ", "1d", "3y"), ("432720.KQ", "1d", "3y"), ("439260.KS", "1d", "3y"), ("214450.KQ", "1d", "3y"), ("003280.KS", "1d", "3y"), ("078930.KS", "1d", "3y"), ("005880.KS", "1d", "3y"), ("088350.KS", "1d", "3y"), ("012330.KS", "1d", "3y")])
     except Exception as e:  # noqa: BLE001
         print("fail", sym, iv, e)
