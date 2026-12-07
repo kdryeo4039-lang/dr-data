@@ -39,8 +39,11 @@ def judge(frames, names):
                          near=bool(near), wave3=c2, money=c3, tired=c4, leg=g.get("leg"), steep=g.get("steep"), level=lvl))
     return rows
 
+ETF = ("KODEX", "TIGER", "KBSTAR", "RISE", "ACE", "SOL", "HANARO", "ARIRANG", "PLUS", "KoAct", "TIME", "WON", "BNK", "1Q", "TRUSTON", "UNICORN", "히어로즈", "마이티", "에셋플러스", "ETN")
+
 def kr(market):
-    top = naver_top(market, 120); names = {t["code"]: t["name"] for t in top}; frames = {}
+    top = [t for t in naver_top(market, 140) if not str(t.get("name", "")).startswith(ETF) and "ETN" not in str(t.get("name", ""))][:120]   # ETF·ETN 빼고 종목만
+    names = {t["code"]: t["name"] for t in top}; frames = {}
     for t in top:
         try:
             d = naver_daily(t["code"], 600).rename(columns={"o": "Open", "h": "High", "l": "Low", "c": "Close", "v": "Volume"})
