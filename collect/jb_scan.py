@@ -8,6 +8,8 @@
   규칙 기간 2025-11~2026-11:      필터 통과 2,289건 평균 +1.21% 중앙 +0.18% 승률 0.53
   그의 실제 종가베팅 +1.13%(18건). 그의 JB 12건 중 7건이 이 규칙에 걸림.
   주의: 평균은 큰 갭 몇 개가 만듦(중앙은 0.1~0.2%). 하락장엔 신호가 거의 안 나옴.
+업종 돈 몰림(12/8 추가): 그 종목 업종(KRX 산업분류 94개)의 거래대금 몫 10일 평균 ÷ 앞 60일 평균이 그날 업종들 중 상위 30%.
+  그의 종베 10건 중 9건이 이 쪽(백분위 평균 0.80). 과거(시장 필터 켜진 날): 업종 상위 30% +0.88%(중앙 +0.22) vs 나머지 +0.56%(중앙 0) — 규칙 만들기 전 기간.
 결과: data/jb_scan.json (오늘 후보 + 지난 후보 다음날 시가 채점 장부)"""
 import json, os, time, datetime as dt
 import numpy as np, pandas as pd
@@ -17,6 +19,21 @@ from regime import naver_daily, naver_top
 ETF = ("KODEX", "TIGER", "KBSTAR", "RISE", "ACE", "SOL", "HANARO", "ARIRANG", "PLUS", "KoAct", "TIME", "WON", "BNK", "1Q", "TRUSTON", "UNICORN", "히어로즈", "마이티", "에셋플러스", "ETN")
 COST = 0.25
 BOOK = os.path.join(DATA, "jb_scan.json")
+IND = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "industry_map.json"), encoding="utf-8"))
+
+def sector_rank(frames):
+    """업종별 거래대금 몫 변화(10일 ÷ 앞 60일)와 그날 업종 순위 함수."""
+    V = pd.DataFrame({c: d.Close * d.Volume for c, d in frames.items() if c in IND}).fillna(0)
+    if V.empty or len(V) < 80: return None
+    tot = V.sum(axis=1); G = V.T.groupby(pd.Series({c: IND[c] for c in V.columns})).sum().T
+    sh = G.div(tot, axis=0); ch = (sh.iloc[-10:].mean() / sh.iloc[-70:-10].mean()).replace([np.inf, -np.inf], np.nan).dropna()
+    def rank(code):
+        if code not in IND or IND[code] not in G: return None, None
+        g = G[IND[code]] - V[code]; s2 = g / tot; b = s2.iloc[-70:-10].mean()
+        if not b > 0: return None, None
+        v = float(s2.iloc[-10:].mean() / b)
+        return round(float((ch < v).mean()), 2), IND[code]
+    return rank
 
 def frame(code, n=300):
     d = naver_daily(code, n).rename(columns={"o": "Open", "h": "High", "l": "Low", "c": "Close", "v": "Volume"})
@@ -76,10 +93,15 @@ def main():
             o = float(nxt.Open.iat[0]); b["nextOpen"] = o; b["ret"] = round((o / b["close"] - 1) * 100, 2); b["openDate"] = str(nxt.index[0].date())
     day = str(pd.Timestamp(today).date()) if today is not None else now.strftime("%Y-%m-%d")
     hits = [h for h in hits if h.pop("last") == day]          # 거래정지 등으로 오늘 봉 없는 종목 제외
+    rk = sector_rank(frames)
+    for h in hits:
+        pct, nm = rk(h["code"]) if rk else (None, None)
+        h["sectPct"] = pct; h["industry"] = nm; h["sect"] = bool(pct is not None and pct >= 0.7)
+    hits.sort(key=lambda h: (not h["sect"], -h["volX"]))
     hits.sort(key=lambda h: -h["volX"])
     if not any(b["date"] == day for b in book):
         for h in hits:
-            book.append(dict(date=day, code=h["code"], name=h["name"], close=h["close"], market=mk, nextOpen=None, ret=None))
+            book.append(dict(date=day, code=h["code"], name=h["name"], close=h["close"], market=mk, sect=h.get("sect"), nextOpen=None, ret=None))
     done = [b for b in book if b.get("ret") is not None]
     def stat(rows):
         if not rows: return None
@@ -87,9 +109,11 @@ def main():
         return dict(n=len(r), avg=round(float(r.mean()), 2), med=round(float(np.median(r)), 2), win=round(float((r > 0).mean()), 2), net=round(float(r.mean() - COST), 2))
     out = dict(updated=now.strftime("%Y-%m-%d %H:%M"), day=day, marketOk=mk, index=idx, hits=hits,
                rule="그날 +3%↑ · 위쪽 60%↑ 마감 · 거래량 1.5배↑ · 20일선 +8%↑ · 52주 고점 −10% 안 · 20일 +10%↑ · 거래대금 10억↑, 시장(코스피·코스닥) 50일선 위일 때만",
-               past=dict(pre=dict(n=1696, avg=0.69, med=0.13, win=0.52), post=dict(n=2289, avg=1.21, med=0.18, win=0.53), his=dict(n=18, avg=1.13), base=0.16),
+               past=dict(pre=dict(n=1696, avg=0.69, med=0.13, win=0.52), post=dict(n=2289, avg=1.21, med=0.18, win=0.53), his=dict(n=18, avg=1.13), base=0.16,
+                         sect=dict(pre=dict(n=659, avg=0.88, med=0.22), rest=dict(n=702, avg=0.56, med=0.0))),
                note="종가에 사서 다음날 시가에 정리(그의 방식). 평균은 큰 갭 몇 개가 만들고 중앙은 +0.1~0.2%. 비용(약 0.25%) 빼면 얇음. 하락장엔 신호 거의 없음. 연구용 — 매수 권유 아님.",
-               score=dict(all=stat(done), marketOk=stat([b for b in done if b.get("market")]), marketNo=stat([b for b in done if not b.get("market")])),
+               score=dict(all=stat(done), marketOk=stat([b for b in done if b.get("market")]), marketNo=stat([b for b in done if not b.get("market")]),
+                         best=stat([b for b in done if b.get("market") and b.get("sect")])),
                book=book[-400:])
     os.makedirs(DATA, exist_ok=True)
     json.dump(out, open(BOOK, "w", encoding="utf-8"), ensure_ascii=False)

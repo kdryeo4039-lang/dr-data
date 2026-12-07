@@ -1186,13 +1186,13 @@ async function kJB(){const el=$('#kJB');if(!el)return;try{const J=await ddGet('j
   el.innerHTML=`<div class="row sb"><h2 style="margin:0">종베 후보 <small class="mut">노라무 종가베팅 재현 · ${esc(J.day||'')} 마감 기준 · ${esc(J.updated||'')}</small></h2></div>
   <p style="font-size:13px;margin:4px 0">시장 필터: ${J.marketOk?'<b class="ok">켜짐 (코스피·코스닥 50일선 위)</b>':'<b style="color:#d08a00">쉼 — 지수가 50일선 아래라 신호를 안 씀</b>'}</p>
   <p class="mut" style="font-size:12px;margin:4px 0">${esc(J.rule||'')}</p>
-  <table class="tbl"><tr><th>종목</th><th style="text-align:right">종가</th><th style="text-align:right">오늘</th><th style="text-align:right">거래량</th><th style="text-align:right">20일선 위</th><th style="text-align:right">고점 대비</th></tr>
-  ${hits.map(h=>`<tr><td>${esc(h.name)} <small class="mut">${esc(h.code)}</small></td><td style="text-align:right">${Math.round(h.close).toLocaleString()}</td><td style="text-align:right">${pc(h.dayRet)}</td><td style="text-align:right">${h.volX.toFixed(1)}배</td><td style="text-align:right">${pc(h.ma20)}</td><td style="text-align:right">${pc(h.fromHigh)}</td></tr>`).join('')||'<tr><td class="mut">오늘 후보 없음</td></tr>'}</table>
+  <table class="tbl"><tr><th>종목</th><th style="text-align:right">종가</th><th style="text-align:right">오늘</th><th style="text-align:right">거래량</th><th style="text-align:right">20일선 위</th><th style="text-align:right">고점 대비</th><th>업종 돈</th></tr>
+  ${hits.map(h=>`<tr><td>${esc(h.name)} <small class="mut">${esc(h.code)}</small></td><td style="text-align:right">${Math.round(h.close).toLocaleString()}</td><td style="text-align:right">${pc(h.dayRet)}</td><td style="text-align:right">${h.volX.toFixed(1)}배</td><td style="text-align:right">${pc(h.ma20)}</td><td style="text-align:right">${pc(h.fromHigh)}</td><td title="${esc(h.industry||'')}">${h.sect?'<b class="ok">몰림</b>':(h.sectPct!=null?'<span class="mut">'+Math.round(h.sectPct*100)+'%</span>':'<span class="mut">–</span>')}</td></tr>`).join('')||'<tr><td class="mut">오늘 후보 없음</td></tr>'}</table>
   ${(J.hits||[]).length>15?`<p class="mut" style="font-size:12px">외 ${(J.hits.length-15)}개 (거래량 배수 큰 순 15개만)</p>`:''}
   <p class="mut" style="font-size:12px;margin:6px 0">${esc(J.note||'')}</p>
-  ${P.pre?`<p class="mut" style="font-size:12px">과거(시총 상위 800): 규칙 만들기 전 기간 ${P.pre.n}건 평균 +${P.pre.avg}% 중앙 +${P.pre.med}% · 규칙 기간 ${P.post.n}건 평균 +${P.post.avg}% · 그의 실제 종베 +${P.his.avg}%(${P.his.n}건) · 아무 종목 +${P.base}%.</p>`:''}
+  ${P.pre?`<p class="mut" style="font-size:12px">과거(시총 상위 800): 규칙 만들기 전 기간 ${P.pre.n}건 평균 +${P.pre.avg}% 중앙 +${P.pre.med}% · 규칙 기간 ${P.post.n}건 평균 +${P.post.avg}% · 그의 실제 종베 +${P.his.avg}%(${P.his.n}건) · 아무 종목 +${P.base}%.${P.sect?` 업종 돈 몰림(상위 30%) 신호는 +${P.sect.pre.avg}%(중앙 +${P.sect.pre.med}%) vs 나머지 +${P.sect.rest.avg}%(중앙 ${P.sect.rest.med}%) — 규칙 만들기 전 기간, 시장 필터 켜진 날.`:''}</p>`:''}
   <h3 style="margin:10px 0 4px">스스로 채점 <small class="mut">신호 날 종가 → 다음날 시가</small></h3>
-  ${sc(S.marketOk,'필터 켜진 날')}${sc(S.marketNo,'필터 쉰 날 (대조)')}`}
+  ${sc(S.best,'필터 켜짐 + 업종 몰림')}${sc(S.marketOk,'필터 켜진 날 전부')}${sc(S.marketNo,'필터 쉰 날 (대조)')}`}
   catch(e){el.innerHTML='<p class="mut">종베 후보 자료 없음 (다음 한국장 마감 수집부터)</p>'}}
 async function kLead(){const el=$('#kLead');if(!el)return;try{const J=await ddGet('leader_warn.json',900e3),P=J.past||{};
   const dot=(b,t)=>`<span title="${t}" style="display:inline-block;min-width:44px;text-align:center;border-radius:4px;padding:0 4px;font-size:12px;${b?'background:var(--dn,#e5484d);color:#fff':'color:var(--mut,#999);border:1px solid var(--line,#ddd)'}">${t}</span>`;
