@@ -1,0 +1,26 @@
+name: minute-store
+# 노라무 그림 속 종목 분봉 보관 (매주 토요일 10:17 KST) — 릴리스 파일로 쌓음
+on:
+  schedule:
+    - cron: "17 1 * * 6"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install yfinance pandas
+      - id: m
+        run: python collect/research/minute_store.py ${{ github.event_name == 'workflow_dispatch' && '--all' || '' }}
+      - name: 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view minute-store >/dev/null 2>&1 || gh release create minute-store --title "분봉 보관" --notes "노라무 그림 판독용 1분·5분봉 (주 단위 묶음)"
+          gh release upload minute-store "/tmp/${{ steps.m.outputs.name }}" --clobber
