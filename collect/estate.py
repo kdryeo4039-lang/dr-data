@@ -180,6 +180,9 @@ qb = lambda x: next(nm for lo, hi, nm in QB if lo < x <= hi) if x is not None el
 vb = lambda x: next(nm for lo, hi, nm in VB if lo < x <= hi) if x is not None else None  # noqa: E731
 
 
+HZ = (12, 36, 60)
+
+
 def base_rates(tools, ms, cache):
     """과거 기록: 같은 단지 가격 흐름(3개월 vs 그 앞 3개월)과 거래량 흐름이 비슷했을 때, 6개월 뒤 같은 단지 가격이 어땠나.
     모든 지역·모든 달을 모음. 이웃한 달끼리 겹쳐서 실제로 독립된 사례 수는 n보다 훨씬 적음."""
@@ -188,7 +191,13 @@ def base_rates(tools, ms, cache):
         for e in range(7, len(ms) - 5):
             q, f = t.q(e), t.chg(e - 6, e)
             if q and f:
-                obs.append({"code": code, "ym": ms[e], "q": q["chg"], "v": vol(code, ms, cache, e), "f": f["chg"]})
+                o = {"code": code, "ym": ms[e], "q": q["chg"], "v": vol(code, ms, cache, e), "f": f["chg"]}
+                for h in HZ:   # 1·3·5년 뒤 같은 단지 가격 변화
+                    if e - h >= 1:
+                        g = t.chg(e - h, e)
+                        if g:
+                            o[f"f{h}"] = g["chg"]
+                obs.append(o)
     return obs
 
 
@@ -246,7 +255,14 @@ def outlook(code, q_now, v_now, obs):
     if len(same) < 40:
         same, used = [o for o in obs if qb(o["q"]) == b_q], "흐름만"
     local = [o for o in obs if o["code"] == code and qb(o["q"]) == b_q]
-    return {"qb": b_q, "vb": b_v, "used": used, "all": summarize(same), "base": summarize(obs),
+    hz = {}
+    for h in HZ:
+        k = f"f{h}"
+        sh = [{"f": o[k]} for o in obs if qb(o["q"]) == b_q and k in o]
+        bh = [{"f": o[k]} for o in obs if k in o]
+        hz[str(h)] = {"all": summarize(sh), "base": summarize(bh),
+                      "from": min((o["ym"] for o in obs if k in o), default=None), "to": max((o["ym"] for o in obs if k in o), default=None)}
+    return {"qb": b_q, "vb": b_v, "used": used, "all": summarize(same), "base": summarize(obs), "hz": hz,
             "local": summarize(local) if len(local) >= 8 else None, "localN": len(local),
             "from": min(o["ym"] for o in obs) if obs else None, "to": max(o["ym"] for o in obs) if obs else None}
 
@@ -254,7 +270,7 @@ def outlook(code, q_now, v_now, obs):
 def regions():
     from concurrent.futures import ThreadPoolExecutor
     cache = (load("state/re_cache.json", {}) or {}).get("c", {})
-    ms = months(64)   # 약 5년: 2021 고점 → 2022 급락 → 회복까지 들어가야 과거 확률이 한쪽 장세에 안 쏠림
+    ms = months(184)  # 약 15년(2011~): 3·5년 뒤 결과까지 과거 사례로 보려면 필요 (동령 12/7: 부동산은 3~5년 보고 산다). 최신 달부터 채우고 나머지는 실행마다 이어 받음
     fresh = set(ms[:2])  # 이번 달·지난 달은 신고가 계속 들어와서 매번 새로
     t0 = time.time()
     todo = [(code, ym) for ym in ms for _, _, code in REGIONS if ym in fresh or (cache.get(f"{code}-{ym}") or {}).get("v") != 2]   # 최신 달부터
