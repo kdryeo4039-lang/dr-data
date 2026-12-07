@@ -6,7 +6,7 @@ permissions:
 jobs:
   export:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -15,6 +15,9 @@ jobs:
       - run: python research/export_prices.py
       - run: python research/export_flows.py
         continue-on-error: true
+      - run: python research/export_sector.py
+        continue-on-error: true
+        timeout-minutes: 25
       - run: python research/export_krx.py
         continue-on-error: true
       - name: research-data 브랜치로 올리기 (아티팩트는 세션에서 못 받음)

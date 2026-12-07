@@ -1,48 +1,40 @@
-"""큰 뷰용 차트 밖 자료: 증시 자금(고객예탁금·신용잔고·펀드), 투자자별 순매수(코스피·코스닥) — 네이버 금융 일별 표.
-노라무가 뷰를 바꾼 이유 중 '수급(빚투·신용·예탁금)'·'외국인 이탈'을 재기 위함. 결과: out/flow_deposit.csv, out/flow_inv_kospi.csv, out/flow_inv_kosdaq.csv"""
-import os, io, time, datetime as dt
+"""큰 뷰용 차트 밖 자료 — 네이버 금융 일별 표: 증시 자금(고객예탁금·신용잔고), 투자자별 순매수. 행 글자에서 날짜를 정규식으로 찾음(표 모양 바뀌어도 버팀)."""
+import os, io, re, time, datetime as dt
 import pandas as pd, requests
 OUT = "out"; os.makedirs(OUT, exist_ok=True)
 S = requests.Session(); S.headers["User-Agent"] = "Mozilla/5.0"
-def tables(url):
+DATE = re.compile(r"^(\d{2})\.(\d{2})\.(\d{2})$")
+def rows_of(url):
     r = S.get(url, timeout=20); r.encoding = "euc-kr"
-    return pd.read_html(io.StringIO(r.text))
-def num(x):
-    try: return float(str(x).replace(",", "").replace("+", ""))
-    except Exception: return None
+    out = []
+    for t in pd.read_html(io.StringIO(r.text)):
+        for _, row in t.iterrows():
+            v = [str(x).strip() for x in row.tolist()]
+            m = DATE.match(v[0]) if v else None
+            if m:
+                nums = []
+                for x in v[1:]:
+                    try: nums.append(float(x.replace(",", "")))
+                    except Exception: nums.append(None)
+                out.append(("20%s-%s-%s" % m.groups(), nums))
+    return out, r.text[:300]
 STOP = "2023-12-01"
-# 1) 증시 자금 동향
-rows = []
-for page in range(1, 140):
-    try: t = [x for x in tables(f"https://finance.naver.com/sise/sise_deposit.naver?page={page}") if x.shape[1] >= 9][0]
-    except Exception as e: print("deposit fail", page, e); break
-    t = t.dropna(how="all"); got = 0
-    for _, r in t.iterrows():
-        d = str(r.iloc[0])
-        if len(d) != 8 or d[2] != ".": continue
-        day = "20" + d.replace(".", "-"); got += 1
-        rows.append(dict(date=day, deposit=num(r.iloc[1]), credit=num(r.iloc[3]), fund_eq=num(r.iloc[5]), fund_mix=num(r.iloc[7]), fund_bond=num(r.iloc[9]) if t.shape[1] > 9 else None))
-    if not got or rows[-1]["date"] < STOP: break
-    time.sleep(0.4)
-pd.DataFrame(rows).drop_duplicates("date").sort_values("date").to_csv(f"{OUT}/flow_deposit.csv", index=False)
-print("deposit", len(rows), rows[-1]["date"] if rows else None)
-# 2) 투자자별 매매동향 (억원)
+def crawl(urlf, name, cols):
+    allr = []
+    for page in range(1, 160):
+        try: rr, head = rows_of(urlf(page))
+        except Exception as e: print(name, "fail", page, e); break
+        if page == 1: print(name, "첫 쪽 행", len(rr), rr[:2] if rr else head)
+        if not rr: break
+        allr += rr
+        if rr[-1][0] < STOP: break
+        time.sleep(0.35)
+    df = pd.DataFrame([dict(date=d, **{c: (n[i] if i < len(n) else None) for i, c in enumerate(cols)}) for d, n in allr])
+    if len(df): df = df.drop_duplicates("date").sort_values("date")
+    df.to_csv(f"{OUT}/{name}.csv", index=False); print(name, len(df), df.date.min() if len(df) else None, df.date.max() if len(df) else None)
+crawl(lambda p: f"https://finance.naver.com/sise/sise_deposit.naver?page={p}", "flow_deposit",
+      ["deposit", "deposit_chg", "credit", "credit_chg", "fund_eq", "fund_eq_chg", "fund_mix", "fund_mix_chg", "fund_bond", "fund_bond_chg"])
 today = dt.date.today().strftime("%Y%m%d")
 for sosok, nm in (("", "kospi"), ("01", "kosdaq")):
-    rows = []
-    for page in range(1, 120):
-        try:
-            ts = tables(f"https://finance.naver.com/sise/investorDealTrendDay.naver?bizdate={today}&sosok={sosok}&page={page}")
-            t = [x for x in ts if x.shape[1] >= 10][0]
-        except Exception as e: print(nm, "fail", page, e); break
-        got = 0
-        for _, r in t.iterrows():
-            d = str(r.iloc[0])
-            if len(d) != 8 or d[2] != ".": continue
-            got += 1
-            rows.append(dict(date="20" + d.replace(".", "-"), indiv=num(r.iloc[1]), foreign=num(r.iloc[2]), inst=num(r.iloc[3]),
-                             fin_inv=num(r.iloc[4]), pension=num(r.iloc[9]) if t.shape[1] > 9 else None))
-        if not got or rows[-1]["date"] < STOP: break
-        time.sleep(0.4)
-    pd.DataFrame(rows).drop_duplicates("date").sort_values("date").to_csv(f"{OUT}/flow_inv_{nm}.csv", index=False)
-    print(nm, len(rows), rows[-1]["date"] if rows else None)
+    crawl(lambda p: f"https://finance.naver.com/sise/investorDealTrendDay.naver?bizdate={today}&sosok={sosok}&page={p}", f"flow_inv_{nm}",
+          ["indiv", "foreign", "inst", "fin_inv", "insur", "trust", "bank", "etc_fin", "pension", "etc_corp"])
