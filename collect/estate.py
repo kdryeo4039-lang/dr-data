@@ -28,6 +28,27 @@ REGIONS = [
 ]
 
 
+
+def load_cache():
+    """캐시: 15년치라 100MB를 넘어 GitHub에 못 올라감(12/7 밤 수집 전부 실패) → gzip으로 저장. 예전 .json도 읽음."""
+    import gzip
+    pz = os.path.join(DATA, "state", "re_cache.json.gz")
+    try:
+        with gzip.open(pz, "rt", encoding="utf-8") as f:
+            return json.load(f).get("c", {})
+    except Exception:
+        return (load("state/re_cache.json", {}) or {}).get("c", {})
+
+def save_cache(cache):
+    import gzip
+    pz = os.path.join(DATA, "state", "re_cache.json.gz"); os.makedirs(os.path.dirname(pz), exist_ok=True)
+    with gzip.open(pz, "wt", encoding="utf-8", compresslevel=9) as f:
+        json.dump({"c": cache}, f, ensure_ascii=False, separators=(",", ":"))
+    old = os.path.join(DATA, "state", "re_cache.json")
+    if os.path.exists(old): os.remove(old)
+    print("saved", pz, os.path.getsize(pz), "bytes")
+
+
 def months(n):
     out, y, m = [], NOW.year, NOW.month
     for _ in range(n):
@@ -269,7 +290,7 @@ def outlook(code, q_now, v_now, obs):
 
 def regions():
     from concurrent.futures import ThreadPoolExecutor
-    cache = (load("state/re_cache.json", {}) or {}).get("c", {})
+    cache = load_cache()
     ms = months(184)  # 약 15년(2011~): 3·5년 뒤 결과까지 과거 사례로 보려면 필요 (동령 12/7: 부동산은 3~5년 보고 산다). 최신 달부터 채우고 나머지는 실행마다 이어 받음
     fresh = set(ms[:2])  # 이번 달·지난 달은 신고가 계속 들어와서 매번 새로
     t0 = time.time()
@@ -345,7 +366,7 @@ def regions():
                             "fc": outlook(code, T.q(1)["chg"] if T.q(1) else None, v_now, obs)},
                     "cxSeries": cxq, "jxSeries": jxq})
         print("ok", name, len(series))
-    save("state/re_cache.json", {"c": cache})
+    save_cache(cache)
     have = sum(1 for k, v in cache.items() if v.get("v") == 2)
     save("estate.json", {"regions": out, "obsN": len(obs), "fill": {"have": have, "need": len(REGIONS) * len(ms)}, "fcCheck": check_fc(obs),
                          "note": "전용 60~85㎡ 기준 3개월 중위가(참고용). cxQ/cxY = 같은 단지·같은 면적끼리 비교한 매매 3개월/1년 변화율, jxQ/jxY = 전세. "
