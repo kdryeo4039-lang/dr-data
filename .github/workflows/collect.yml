@@ -57,6 +57,12 @@ jobs:
         run: python kr.py stocks disc
         timeout-minutes: 30
         continue-on-error: true
+      - name: AI 판단 (노라무식 선·진입 + 스스로 채점)
+        if: github.event.schedule != '20 22 * * 1-5'
+        working-directory: collect
+        run: python ai_judge.py
+        timeout-minutes: 20
+        continue-on-error: true
       - name: 판정 검증 (상대강도·레짐 백테스트는 주 1회, 밸류 판정 기록은 매번)
         working-directory: collect
         run: python validate.py

@@ -604,6 +604,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
     <div id="kvAn" class="kmain">
     <div class="card"><div id="kNow"></div></div>
     <div class="card" id="kReg"></div>
+    <div class="card" id="kAI"></div>
     <div class="card"><h2 style="margin:0 0 8px">한눈에</h2><div class="dgrid kstats" id="kStats"></div></div>
     <div class="kcharts">
       <div class="card"><h3 id="kFlowH">수급 <small class="mut">외국인·기관·개인 순매수(주), 최근 20일</small></h3><div id="kFlow" style="min-height:200px"></div></div>
@@ -1085,7 +1086,7 @@ async function kLoad(){$$('#kMkt button').forEach(b=>b.classList.toggle('on',b.d
   try{const J=await ddGet(KS.mkt==='us'?'us_stocks.json':'kr_stocks.json',600e3);KS.L[KS.mkt]=J.stocks||[];KS.upd[KS.mkt]=J.updated;KS.info=J.info}
   catch(e){KS.L[KS.mkt]=[];$('#klist').innerHTML='';$('#kTitle').textContent='주식';$('#kNow').innerHTML=`<p class="mut">${KS.mkt==='us'?'미국':'한국'} 주식 데이터를 아직 못 받았어요. GitHub 수집이 한 번 끝나야 나와요.</p>`;return}
   $('#kUpd').textContent='수집 '+(KS.upd[KS.mkt]||'');kList();kShow(KS.sel[KS.mkt]);
-  if(KS.view==='an'){kRegime();if(KS.mkt==='kr')kDisc();kF13()}}
+  if(KS.view==='an'){kRegime();kAI();if(KS.mkt==='kr')kDisc();kF13()}}
 function kList(){const q=$('#kq').value.trim().toLowerCase(),s=$('#ksort').value,L0=KS.L[KS.mkt];let L=L0.filter(r=>!q||r.name.toLowerCase().includes(q)||r.code.toLowerCase().includes(q));
   if(s==='gate')L=L.filter(r=>r.gate);
   const key={mcap:r=>-(r.mcap||0),chg:r=>-r.chg,r1m:r=>-(r.r1m??-999),rs20:r=>-(r.rs20??-999),f20:r=>-((r.f20&&r.f20.f)||0)*r.close,per:r=>r.per>0?r.per:1e9,gate:r=>-(r.mcap||0),inst:r=>-(r.inst??-1),short:r=>-(r.short??-1)}[s]||(r=>0);
@@ -1174,6 +1175,19 @@ function kCharts(D,r){
   $('#kPeers').innerHTML=pv.length>1?`<div style="display:flex;gap:16px;margin-bottom:8px"><div><small class="mut">20일 상대강도</small><br><b class="${r.rs20>=0?'up':'dn'}" style="font-size:20px">${sgn(r.rs20,1)}%</b></div><div><small class="mut">60일 상대강도</small><br><b class="${r.rs60>=0?'up':'dn'}" style="font-size:20px">${sgn(r.rs60,1)}%</b></div></div>`+
     pv.map(p=>`<div class="pbar"><span${p.me?' style="color:#f0b429;font-weight:700"':''}>${esc(p.n)}</span><i style="width:${Math.abs(p.v)/m2*45}%;${p.v<0?'margin-left:auto;margin-right:50%':'margin-left:50%'};background:${p.me?'#f0b429':p.v<0?'#ef4444':'#22c55e'}"></i><em class="${p.v>=0?'up':'dn'}">${sgn(p.v,1)}%</em></div>`).join('')+`<small class="mut">1개월 수익률 · ${us?'같은 세부 업종(없으면 같은 섹터) 시총 큰 순':'네이버 같은 업종 비교 종목 중 수집 범위 안에 있는 것만'}</small>`:`<p class="mut">같은 업종 비교 종목이 수집 범위 밖이에요${us&&r.rsBase!=='업종'?' (ETF·비상장 등은 S&P 500 평균과 비교)':''}</p>`}
 async function warnRow(){try{const W=await ddGet('warn.json');const it=(o,nm,txt)=>`<div class="rrow"><b>${nm}</b><span>${o.on?'<b style="color:var(--dn,#e5484d)">켜짐</b>':'<span class="mut">꺼짐</span>'} <small class="mut">${txt} · ${esc(o.hist)} (${o.date})</small></span></div>`;return `<h3 style="margin:10px 0 4px">큰 뷰 경고 <small class="mut">노라무·버터망고 말 중 과거 시험에서 약하게 맞은 것</small></h3>`+it(W.dry,'코스피 거래대금 마름',`20/120일 ${W.dry.ratio}${W.dry.hot?' (과열 — 과거엔 상승 지속 쪽)':''}`)+it(W.rot,'반도체→은행 이동',`반도체 상대강도 ${W.rot.semiDrop}% · 은행 20일 ${W.rot.bank20>0?'+':''}${W.rot.bank20}%`)+`<p class="mut" style="font-size:12px">${esc(W.note)}</p>`}catch(e){return ''}}
+/* AI 판단 (노라무식) — 그림·글에서 배운 선 고르기·진입 시점 + 스스로 채점 */
+async function kAI(){const el=$('#kAI');if(!el)return;try{const J=await ddGet('ai_judge.json',900e3),S=J.score||{},P=J.past||{};
+  const sc=(o,nm)=>o&&o.n?`<div class="rrow"><b>${nm}</b><span>${o.n}건 · 이긴 비율 ${(o.win*100).toFixed(0)}% · 평균 <b class="${o.avgR>0?'ok':''}">${o.avgR>0?'+':''}${o.avgR}R</b></span></div>`:`<div class="rrow"><b>${nm}</b><span class="mut">아직 정산된 판단 없음</span></div>`;
+  const f=v=>v>=1000?Math.round(v).toLocaleString():(+v).toFixed(2);
+  const rows=(J.rows||[]).filter(r=>r.pick).slice(0,15);
+  el.innerHTML=`<div class="row sb"><h2 style="margin:0">AI 판단 <small class="mut">노라무식 선·진입 · ${esc(J.updated||'')}</small></h2></div>
+  <p class="mut" style="font-size:12px;margin:4px 0">지지 = 그가 그을 만한 현재가 아래 선(깨지면 손절), 저항 = 위 선(목표). 진입 후보 = 손익비 1.5 이상. '닮음' = 그가 매수 글을 쓴 날과 닮은 정도(이 종목 지난 1년 중 상위 20%).</p>
+  <table class="tbl"><tr><th>종목</th><th style="text-align:right">종가</th><th style="text-align:right">지지·손절</th><th style="text-align:right">저항(목표)</th><th style="text-align:right">손익비</th><th>닮음</th></tr>
+  ${rows.map(r=>`<tr><td>${esc(r.name||r.tk)} <small class="mut">${esc(r.tk)}</small></td><td style="text-align:right">${f(r.close)}</td><td style="text-align:right">${f(r.sup)} <small class="mut">손절 ${f(r.stop)}</small></td><td style="text-align:right">${f(r.res)}</td><td style="text-align:right"><b>${r.rr}</b></td><td>${r.like?'<b>닮음</b>':'<span class="mut">–</span>'}</td></tr>`).join('')||'<tr><td class="mut">오늘 진입 후보 없음</td></tr>'}</table>
+  <h3 style="margin:10px 0 4px">스스로 채점 <small class="mut">다음 날부터 손절 −1R · 목표 +손익비R · 20일 뒤 종가 정산 · 진행 중 ${S.open||0}건</small></h3>
+  ${sc(S.pick,'진입 후보')}${sc(S.like,'그를 닮은 날')}${sc(S.all,'모든 판단 (대조군)')}
+  ${P.n?`<p class="mut" style="font-size:12px">과거 시험 ${esc(P.period)}: 모든 판단 ${P.all.avgR>0?'+':''}${P.all.avgR}R · 손익비≥1.5 +${P.pick.avgR}R · 그를 닮은 날 ${P.like.avgR}R → 그의 진입 시점을 그대로 따라 하면 대조군보다 못했음.</p>`:''}`}
+  catch(e){el.innerHTML='<p class="mut">AI 판단 데이터 없음 (내일 한국장 마감 뒤부터)</p>'}}
 async function kRegime(){try{await vGet();const R=await ddGet('regime.json'),v=R.vix;$('#kReg').innerHTML=`<div class="row sb"><h2 style="margin:0">시장 레짐 <small class="mut">개별 종목보다 먼저</small></h2>${v?`<span>VIX <b>${v.close}</b> <small class="mut">${esc(v.level)}</small></span>`:''}</div>`+regRow(R.kr,'한국')+regRow(R.us,'미국')+await warnRow()}catch(e){$('#kReg').innerHTML='<p class="mut">시장 레짐 데이터 없음</p>'}}
 async function kDisc(){try{const J=await ddGet('disclosures.json',600e3),all=$('#kDiscAll').checked,rows=all?J.rows:J.big;
   $('#kDisc').innerHTML='<tr><th>날짜</th><th>회사</th><th>종류</th><th>내용</th><th style="text-align:right">금액</th><th style="text-align:right">규모 대비</th><th style="text-align:right">직전 대비</th><th>상대방</th></tr>'+(rows||[]).map(r=>`<tr><td>${r.d.slice(4,6)}.${r.d.slice(6)}</td><td><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${r.no}" target="_blank" rel="noopener">${esc(r.corp)}</a>${r.sub?' <small class="mut">자회사</small>':''}</td><td>${esc(r.cat)}</td><td>${esc(r.what||'')}</td>
