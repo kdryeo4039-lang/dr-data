@@ -1195,6 +1195,7 @@ async function kAI(){const el=$('#kAI');if(!el)return;try{const J=await ddGet('a
   <p class="mut" style="font-size:12px;margin:4px 0">지지 = 그가 그을 만한 현재가 아래 선(깨지면 손절), 저항 = 위 선(목표). 진입 후보 = 손익비 1.5 이상. '닮음' = 그가 매수 글을 쓴 날과 닮은 정도(이 종목 지난 1년 중 상위 20%).</p>
   <table class="tbl"><tr><th>종목</th><th style="text-align:right">종가</th><th style="text-align:right">지지·손절</th><th style="text-align:right">저항(목표)</th><th style="text-align:right">손익비</th><th>닮음</th></tr>
   ${rows.map(r=>`<tr><td>${esc(r.name||r.tk)} <small class="mut">${esc(r.tk)}</small></td><td style="text-align:right">${f(r.close)}</td><td style="text-align:right">${f(r.sup)} <small class="mut">손절 ${f(r.stop)}</small></td><td style="text-align:right">${f(r.res)}</td><td style="text-align:right"><b>${r.rr}</b></td><td>${r.like?'<b>닮음</b>':'<span class="mut">–</span>'}</td></tr>`).join('')||'<tr><td class="mut">오늘 진입 후보 없음</td></tr>'}</table>
+  ${J.verdict?`<p style="font-size:12px;margin:6px 0;color:#d08a00"><b>⚠ ${esc(J.verdict)}</b></p>`:''}
   <h3 style="margin:10px 0 4px">스스로 채점 <small class="mut">다음 날부터 손절 −1R · 목표 +손익비R · 20일 뒤 종가 정산 · 진행 중 ${S.open||0}건</small></h3>
   ${sc(S.pick,'진입 후보')}${sc(S.like,'그를 닮은 날')}${sc(S.all,'모든 판단 (대조군)')}
   ${P.n?`<p class="mut" style="font-size:12px">과거 시험 ${esc(P.period)}: 모든 판단 ${P.all.avgR>0?'+':''}${P.all.avgR}R · 손익비≥1.5 +${P.pick.avgR}R · 그를 닮은 날 ${P.like.avgR}R → 그의 진입 시점을 그대로 따라 하면 대조군보다 못했음.</p>`:''}`}

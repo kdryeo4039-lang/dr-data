@@ -165,7 +165,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     json.dump(book, open(bp, 'w'), ensure_ascii=False)
     today.sort(key=lambda j: (-j['pick'], -j['rr']))
-    json.dump(dict(updated=book['updated'], model=MODEL.get('info', {}), past=MODEL.get('past', {}), rows=today, score=book['score']),
+    json.dump(dict(updated=book['updated'], model=MODEL.get('info', {}), past=MODEL.get('past', {}), verdict=MODEL.get('verdict', ''), rows=today, score=book['score']),
               open(os.path.join(OUT, 'ai_judge.json'), 'w'), ensure_ascii=False)
     print('판단', len(today), '진입 후보', sum(j['pick'] for j in today), '장부', len(book['plans']), book['score'])
 
