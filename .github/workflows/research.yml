@@ -1,6 +1,11 @@
 name: research
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: '이 스크립트 하나만 (예: export_kr_ohlcv.py). 비우면 전부'
+        required: false
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -12,16 +17,23 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install yfinance pandas finance-datareader lxml html5lib
-      - run: python research/export_prices.py
-      - run: python research/export_flows.py
+      - if: ${{ inputs.only != '' }}
+        run: python research/${{ inputs.only }}
+      - if: ${{ inputs.only == '' }}
+        run: python research/export_prices.py
+      - if: ${{ inputs.only == '' }}
+        run: python research/export_flows.py
         continue-on-error: true
-      - run: python research/export_us_value.py
+      - if: ${{ inputs.only == '' }}
+        run: python research/export_us_value.py
         continue-on-error: true
         timeout-minutes: 25
-      - run: python research/export_sector.py
+      - if: ${{ inputs.only == '' }}
+        run: python research/export_sector.py
         continue-on-error: true
         timeout-minutes: 25
-      - run: python research/export_krx.py
+      - if: ${{ inputs.only == '' }}
+        run: python research/export_krx.py
         continue-on-error: true
       - name: research-data 브랜치로 올리기 (아티팩트는 세션에서 못 받음)
         run: |
