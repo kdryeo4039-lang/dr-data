@@ -38,6 +38,10 @@ jobs:
         working-directory: collect
         run: python regime.py kr us
         continue-on-error: true
+      - name: 큰 뷰 경고 (거래대금 마름·반도체→은행)
+        working-directory: collect
+        run: python warn.py
+        continue-on-error: true
       - name: 13F
         working-directory: collect
         run: python f13.py
