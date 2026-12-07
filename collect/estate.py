@@ -288,6 +288,64 @@ def outlook(code, q_now, v_now, obs):
             "from": min(o["ym"] for o in obs) if obs else None, "to": max(o["ym"] for o in obs) if obs else None}
 
 
+
+# ---- 3년 보고 고르기 (12/8 시험, re_test: 44곳 2014~2023 시작점, 같은 단지 3년 뒤 가격) ----
+# 같은 달 안 지역 순위로 위 1/3 − 아래 1/3, 3년 뒤 같은 단지 가격 차이 (앞 2014~18 / 뒤 2019~23 시작, 두 구간 모두 같은 방향인 것만 씀):
+#   지난 3년 많이 오른 곳  −3.6%p / −9.7%p   → 이미 많이 오른 곳은 3년 뒤 덜 오름
+#   거래량 늘어난 곳       +5.8%p / +4.6%p   → 거래가 붙는 곳이 3년 뒤 더 오름
+#   (전세가율·1년 변화·월세 비중은 두 구간 방향이 다르거나 작아서 안 씀)
+# 전국 시점: 지난 3년 전국 평균 상승과 다음 3년은 상관 −0.68 — 단 독립된 3년 구간이 2~3개뿐이라 참고만.
+LONG_CHECK = {"c36p": [-3.6, -9.7], "vol": [5.8, 4.6], "natCorr": -0.68, "period": "2014~2023 시작, 44곳"}
+
+def ym_add(ym, k):
+    y, m = int(ym[:4]), int(ym[4:]); t = y * 12 + m - 1 + k
+    return f"{t // 12}{t % 12 + 1:02d}"
+
+def cx_px(cache, code, ym):
+    d = {}
+    for k in range(3):
+        for key, (p, n_) in ((cache.get(f"{code}-{ym_add(ym, -k)}") or {}).get("cx") or {}).items():
+            d.setdefault(key, []).extend([p] * max(1, n_))
+    return {k: sum(v) / len(v) for k, v in d.items()}
+
+def cx_change(cache, code, a, b, minn=5):
+    A, B = cx_px(cache, code, a), cx_px(cache, code, b); ks = [k for k in A if k in B]
+    if len(ks) < minn: return None
+    r = sorted(B[k] / A[k] - 1 for k in ks); return r[len(r) // 2]
+
+def long_view(cache, ms):
+    """지역마다 지난 3년 같은 단지 변화·거래량 추세(3개월÷12개월) → 44곳 중 순위. 전국 지난 3년 평균의 과거 분포 안 위치."""
+    e = ms[1]   # 다 찬 마지막 달
+    rows = {}
+    for _, _, code in REGIONS:
+        c36 = cx_change(cache, code, ym_add(e, -36), e)
+        nn = [(cache.get(f"{code}-{ym_add(e, -k)}") or {}).get("n") or 0 for k in range(12)]
+        v = (sum(nn[:3]) / 3) / (sum(nn) / 12) if sum(nn) else None
+        rows[code] = {"c36p": round(c36 * 100, 1) if c36 is not None else None, "vol12": round(v, 2) if v else None}
+    def rank(key):
+        xs = sorted(r[key] for r in rows.values() if r[key] is not None)
+        for r in rows.values():
+            r[key + "R"] = round(sum(1 for x in xs if x < r[key]) / max(1, len(xs) - 1), 2) if r[key] is not None else None
+    rank("c36p"); rank("vol12")
+    for r in rows.values():
+        a, b = r.get("c36pR"), r.get("vol12R"); sc = 0
+        if a is not None: sc += 1 if a <= 1 / 3 else -1 if a >= 2 / 3 else 0
+        if b is not None: sc += 1 if b >= 2 / 3 else -1 if b <= 1 / 3 else 0
+        r["score"] = sc
+        r["verdict"] = "3년 보고 유리한 쪽" if sc >= 1 else "3년 보고 불리한 쪽" if sc <= -1 else "중간"
+    # 전국: 달마다 44곳 평균 지난 3년 변화 — 지금이 과거 중 어디쯤
+    hist = []
+    for i in range(1, len(ms) - 40, 3):
+        vals = [cx_change(cache, code, ym_add(ms[i], -36), ms[i]) for _, _, code in REGIONS]
+        vals = [x for x in vals if x is not None]
+        if len(vals) >= 20: hist.append((ms[i], sum(vals) / len(vals)))
+    nat = None
+    if hist:
+        now = hist[0][1]; past = [h for _, h in hist[1:]]
+        nat = {"c36p": round(now * 100, 1), "pct": round(sum(1 for x in past if x < now) / max(1, len(past)), 2), "n": len(past),
+               "from": hist[-1][0], "hi": round(max(past) * 100, 1) if past else None, "lo": round(min(past) * 100, 1) if past else None}
+    return rows, nat
+
 def regions():
     from concurrent.futures import ThreadPoolExecutor
     cache = load_cache()
@@ -321,6 +379,8 @@ def regions():
     tools = {code: CX(code, ms, cache) for _, _, code in REGIONS}
     obs = base_rates(tools, ms, cache)
     print("과거 사례", len(obs))
+    try: LV, NAT = long_view(cache, ms)
+    except Exception as e: print("long_view 실패", e); LV, NAT = {}, None
     for grp, name, code in REGIONS:
         T, TJ = tools[code], CX(code, ms, cache, "jcx")
         cxq = [{"ym": ms[e], **x} for e in range(24, 0, -1) for x in [T.q(e)] if x]
@@ -363,12 +423,13 @@ def regions():
                             "jxY": jy["chg"] if jy else None, "jxYn": jy["n"] if jy else None,
                             "vol": round(v_now, 2) if v_now else None,
                             "cv": round(st.median(cv), 2) if len(cv) >= 5 else None, "cvN": len(cv),
-                            "fc": outlook(code, T.q(1)["chg"] if T.q(1) else None, v_now, obs)},
+                            "fc": outlook(code, T.q(1)["chg"] if T.q(1) else None, v_now, obs),
+                            "long": LV.get(code)},
                     "cxSeries": cxq, "jxSeries": jxq})
         print("ok", name, len(series))
     save_cache(cache)
     have = sum(1 for k, v in cache.items() if v.get("v") == 2)
-    save("estate.json", {"regions": out, "obsN": len(obs), "fill": {"have": have, "need": len(REGIONS) * len(ms)}, "fcCheck": check_fc(obs),
+    save("estate.json", {"regions": out, "obsN": len(obs), "fill": {"have": have, "need": len(REGIONS) * len(ms)}, "fcCheck": check_fc(obs), "longCheck": LONG_CHECK, "longNat": NAT,
                          "note": "전용 60~85㎡ 기준 3개월 중위가(참고용). cxQ/cxY = 같은 단지·같은 면적끼리 비교한 매매 3개월/1년 변화율, jxQ/jxY = 전세. "
                                  "cv = 전월세 전환율(같은 단지 전세·월세 짝, 최근 3개월). fc = 과거 비슷한 흐름 뒤 6개월 같은 단지 가격 변화(모든 지역·달 모음)"})
 
