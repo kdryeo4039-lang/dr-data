@@ -605,6 +605,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
     <div class="card"><div id="kNow"></div></div>
     <div class="card" id="kReg"></div>
     <div class="card" id="kAI"></div>
+    <div class="card" id="kJB"></div>
     <div class="card" id="kLead"></div>
     <div class="card"><h2 style="margin:0 0 8px">한눈에</h2><div class="dgrid kstats" id="kStats"></div></div>
     <div class="kcharts">
@@ -1087,7 +1088,7 @@ async function kLoad(){$$('#kMkt button').forEach(b=>b.classList.toggle('on',b.d
   try{const J=await ddGet(KS.mkt==='us'?'us_stocks.json':'kr_stocks.json',600e3);KS.L[KS.mkt]=J.stocks||[];KS.upd[KS.mkt]=J.updated;KS.info=J.info}
   catch(e){KS.L[KS.mkt]=[];$('#klist').innerHTML='';$('#kTitle').textContent='주식';$('#kNow').innerHTML=`<p class="mut">${KS.mkt==='us'?'미국':'한국'} 주식 데이터를 아직 못 받았어요. GitHub 수집이 한 번 끝나야 나와요.</p>`;return}
   $('#kUpd').textContent='수집 '+(KS.upd[KS.mkt]||'');kList();kShow(KS.sel[KS.mkt]);
-  if(KS.view==='an'){kRegime();kAI();kLead();if(KS.mkt==='kr')kDisc();kF13()}}
+  if(KS.view==='an'){kRegime();kAI();kJB();kLead();if(KS.mkt==='kr')kDisc();kF13()}}
 function kList(){const q=$('#kq').value.trim().toLowerCase(),s=$('#ksort').value,L0=KS.L[KS.mkt];let L=L0.filter(r=>!q||r.name.toLowerCase().includes(q)||r.code.toLowerCase().includes(q));
   if(s==='gate')L=L.filter(r=>r.gate);
   const key={mcap:r=>-(r.mcap||0),chg:r=>-r.chg,r1m:r=>-(r.r1m??-999),rs20:r=>-(r.rs20??-999),f20:r=>-((r.f20&&r.f20.f)||0)*r.close,per:r=>r.per>0?r.per:1e9,gate:r=>-(r.mcap||0),inst:r=>-(r.inst??-1),short:r=>-(r.short??-1)}[s]||(r=>0);
@@ -1178,6 +1179,21 @@ function kCharts(D,r){
 async function warnRow(){try{const W=await ddGet('warn.json');const it=(o,nm,txt)=>`<div class="rrow"><b>${nm}</b><span>${o.on?'<b style="color:var(--dn,#e5484d)">켜짐</b>':'<span class="mut">꺼짐</span>'} <small class="mut">${txt} · ${esc(o.hist)} (${o.date})</small></span></div>`;return `<h3 style="margin:10px 0 4px">큰 뷰 경고 <small class="mut">노라무·버터망고 말 중 과거 시험에서 약하게 맞은 것</small></h3>`+it(W.dry,'코스피 거래대금 마름',`20/120일 ${W.dry.ratio}${W.dry.hot?' (과열 — 과거엔 상승 지속 쪽)':''}`)+it(W.rot,'반도체→은행 이동',`반도체 상대강도 ${W.rot.semiDrop}% · 은행 20일 ${W.rot.bank20>0?'+':''}${W.rot.bank20}%`)+`<p class="mut" style="font-size:12px">${esc(W.note)}</p>`}catch(e){return ''}}
 /* AI 판단 (노라무식) — 그림·글에서 배운 선 고르기·진입 시점 + 스스로 채점 */
 /* 주도주 꼭지 경고판 — 노라무 6월 꼭지 연구 (거래대금 상위 5 = 주도주) */
+async function kJB(){const el=$('#kJB');if(!el)return;try{const J=await ddGet('jb_scan.json',900e3),S=J.score||{},P=J.past||{};
+  const pc=v=>(v>0?'+':'')+(v*100).toFixed(1)+'%';
+  const sc=(o,nm)=>o&&o.n?`<div class="rrow"><b>${nm}</b><span>${o.n}건 · 이긴 비율 ${(o.win*100).toFixed(0)}% · 평균 <b class="${o.avg>0?'ok':''}">${o.avg>0?'+':''}${o.avg}%</b> · 중앙 ${o.med}% · 비용 뺌 ${o.net}%</span></div>`:`<div class="rrow"><b>${nm}</b><span class="mut">아직 정산 없음</span></div>`;
+  const hits=(J.hits||[]).slice(0,15);
+  el.innerHTML=`<div class="row sb"><h2 style="margin:0">종베 후보 <small class="mut">노라무 종가베팅 재현 · ${esc(J.day||'')} 마감 기준 · ${esc(J.updated||'')}</small></h2></div>
+  <p style="font-size:13px;margin:4px 0">시장 필터: ${J.marketOk?'<b class="ok">켜짐 (코스피·코스닥 50일선 위)</b>':'<b style="color:#d08a00">쉼 — 지수가 50일선 아래라 신호를 안 씀</b>'}</p>
+  <p class="mut" style="font-size:12px;margin:4px 0">${esc(J.rule||'')}</p>
+  <table class="tbl"><tr><th>종목</th><th style="text-align:right">종가</th><th style="text-align:right">오늘</th><th style="text-align:right">거래량</th><th style="text-align:right">20일선 위</th><th style="text-align:right">고점 대비</th></tr>
+  ${hits.map(h=>`<tr><td>${esc(h.name)} <small class="mut">${esc(h.code)}</small></td><td style="text-align:right">${Math.round(h.close).toLocaleString()}</td><td style="text-align:right">${pc(h.dayRet)}</td><td style="text-align:right">${h.volX.toFixed(1)}배</td><td style="text-align:right">${pc(h.ma20)}</td><td style="text-align:right">${pc(h.fromHigh)}</td></tr>`).join('')||'<tr><td class="mut">오늘 후보 없음</td></tr>'}</table>
+  ${(J.hits||[]).length>15?`<p class="mut" style="font-size:12px">외 ${(J.hits.length-15)}개 (거래량 배수 큰 순 15개만)</p>`:''}
+  <p class="mut" style="font-size:12px;margin:6px 0">${esc(J.note||'')}</p>
+  ${P.pre?`<p class="mut" style="font-size:12px">과거(시총 상위 800): 규칙 만들기 전 기간 ${P.pre.n}건 평균 +${P.pre.avg}% 중앙 +${P.pre.med}% · 규칙 기간 ${P.post.n}건 평균 +${P.post.avg}% · 그의 실제 종베 +${P.his.avg}%(${P.his.n}건) · 아무 종목 +${P.base}%.</p>`:''}
+  <h3 style="margin:10px 0 4px">스스로 채점 <small class="mut">신호 날 종가 → 다음날 시가</small></h3>
+  ${sc(S.marketOk,'필터 켜진 날')}${sc(S.marketNo,'필터 쉰 날 (대조)')}`}
+  catch(e){el.innerHTML='<p class="mut">종베 후보 자료 없음 (다음 한국장 마감 수집부터)</p>'}}
 async function kLead(){const el=$('#kLead');if(!el)return;try{const J=await ddGet('leader_warn.json',900e3),P=J.past||{};
   const dot=(b,t)=>`<span title="${t}" style="display:inline-block;min-width:44px;text-align:center;border-radius:4px;padding:0 4px;font-size:12px;${b?'background:var(--dn,#e5484d);color:#fff':'color:var(--mut,#999);border:1px solid var(--line,#ddd)'}">${t}</span>`;
   const col=l=>l==='경고'?'color:var(--dn,#e5484d)':l==='주의'?'color:#d08a00':'';

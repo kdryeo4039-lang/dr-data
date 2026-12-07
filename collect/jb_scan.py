@@ -1,0 +1,99 @@
+"""종베 후보 (노라무 종가베팅 재현, 2026-12-08 연구).
+그가 '종가베팅'이라 쓴 12건에서 뽑은 모양 — 이미 강한 추세 + 꼭지 근처 + 거래량 실린 강한 마감:
+  그날 +3%↑, 그날 범위 위쪽 60%↑ 마감, 거래량 ≥ 20일 평균 1.5배, 종가가 20일선 +8%↑, 52주 고점 −10% 안, 20일 +10%↑
+  + 시장 필터: 코스피·코스닥 둘 다 50일선 위 (아니면 '쉼').
+청산 = 다음날 시가(그의 방식). 손절 칸 없음(다음날 시가에 무조건 정리).
+과거(시총 상위 800, 거래대금 20일 평균 10억↑, 비용 0.25% 빼기 전):
+  규칙 만들기 전 2024-06~2025-10: 필터 통과 1,696건 평균 +0.69% 중앙 +0.13% 승률 0.52 (전체 +0.16%)
+  규칙 기간 2025-11~2026-11:      필터 통과 2,289건 평균 +1.21% 중앙 +0.18% 승률 0.53
+  그의 실제 종가베팅 +1.13%(18건). 그의 JB 12건 중 7건이 이 규칙에 걸림.
+  주의: 평균은 큰 갭 몇 개가 만듦(중앙은 0.1~0.2%). 하락장엔 신호가 거의 안 나옴.
+결과: data/jb_scan.json (오늘 후보 + 지난 후보 다음날 시가 채점 장부)"""
+import json, os, time, datetime as dt
+import numpy as np, pandas as pd
+from common import DATA, KST
+from regime import naver_daily, naver_top
+
+ETF = ("KODEX", "TIGER", "KBSTAR", "RISE", "ACE", "SOL", "HANARO", "ARIRANG", "PLUS", "KoAct", "TIME", "WON", "BNK", "1Q", "TRUSTON", "UNICORN", "히어로즈", "마이티", "에셋플러스", "ETN")
+COST = 0.25
+BOOK = os.path.join(DATA, "jb_scan.json")
+
+def frame(code, n=300):
+    d = naver_daily(code, n).rename(columns={"o": "Open", "h": "High", "l": "Low", "c": "Close", "v": "Volume"})
+    return d[(d.High > 0)].sort_index()
+
+def check(d):
+    if len(d) < 220: return None
+    O, H, L, C, V = (d[k].values.astype(float) for k in ("Open", "High", "Low", "Close", "Volume"))
+    j = len(d) - 1
+    val20 = float(np.mean(C[-20:] * V[-20:]))
+    rng = H[j] - L[j] + 1e-9
+    f = dict(dayRet=C[j] / C[j - 1] - 1, closeLoc=(C[j] - L[j]) / rng, volX=V[j] / (np.mean(V[j - 20:j]) + 1),
+             ma20=C[j] / np.mean(C[j - 19:j + 1]) - 1, fromHigh=C[j] / H[max(0, j - 249):j + 1].max() - 1, ret20=C[j] / C[j - 20] - 1, val20=val20)
+    f["hit"] = bool(f["dayRet"] >= 0.03 and f["closeLoc"] >= 0.6 and f["volX"] >= 1.5 and f["ma20"] >= 0.08 and f["fromHigh"] >= -0.10 and f["ret20"] >= 0.10 and val20 >= 1e9)
+    return f
+
+def market_ok():
+    out = {}
+    for sym in ("KOSPI", "KOSDAQ"):
+        c = naver_daily(sym, 120)["c"].sort_index()
+        out[sym] = dict(close=float(c.iat[-1]), ma50=round(float(c.iloc[-50:].mean()), 2), above=bool(c.iat[-1] > c.iloc[-50:].mean()))
+    return all(v["above"] for v in out.values()), out
+
+def main():
+    now = dt.datetime.now(KST)
+    old = {}
+    if os.path.exists(BOOK):
+        try: old = json.load(open(BOOK, encoding="utf-8"))
+        except Exception: old = {}
+    book = old.get("book", [])
+    mk, idx = market_ok()
+    top = []
+    for m in ("KOSPI", "KOSDAQ"):
+        top += [t for t in naver_top(m, 430) if not str(t.get("name", "")).startswith(ETF) and "ETN" not in str(t.get("name", "")) and str(t["code"]).endswith("0")][:400]
+    names = {t["code"]: t["name"] for t in top}
+    today = None; hits = []; frames = {}
+    pend = {b["code"] for b in book if b.get("nextOpen") is None}
+    for t in top:
+        c = t["code"]
+        try:
+            d = frame(c); frames[c] = d
+            today = max(today, d.index[-1]) if today is not None else d.index[-1]
+            f = check(d)
+            if f and f["hit"]:
+                hits.append(dict(code=c, name=names[c], close=float(d.Close.iat[-1]), last=str(d.index[-1].date()), **{k: round(float(v), 4) for k, v in f.items() if k != "hit"}))
+        except Exception as e: print("skip", c, e)
+        time.sleep(0.12)
+    # 지난 후보 채점: 신호 날 다음 거래일 시가
+    for b in book:
+        if b.get("nextOpen") is not None: continue
+        d = frames.get(b["code"])
+        if d is None:
+            try: d = frame(b["code"], 30)
+            except Exception: continue
+        nxt = d[d.index > pd.Timestamp(b["date"])]
+        if len(nxt):
+            o = float(nxt.Open.iat[0]); b["nextOpen"] = o; b["ret"] = round((o / b["close"] - 1) * 100, 2); b["openDate"] = str(nxt.index[0].date())
+    day = str(pd.Timestamp(today).date()) if today is not None else now.strftime("%Y-%m-%d")
+    hits = [h for h in hits if h.pop("last") == day]          # 거래정지 등으로 오늘 봉 없는 종목 제외
+    hits.sort(key=lambda h: -h["volX"])
+    if not any(b["date"] == day for b in book):
+        for h in hits:
+            book.append(dict(date=day, code=h["code"], name=h["name"], close=h["close"], market=mk, nextOpen=None, ret=None))
+    done = [b for b in book if b.get("ret") is not None]
+    def stat(rows):
+        if not rows: return None
+        r = np.array([x["ret"] for x in rows])
+        return dict(n=len(r), avg=round(float(r.mean()), 2), med=round(float(np.median(r)), 2), win=round(float((r > 0).mean()), 2), net=round(float(r.mean() - COST), 2))
+    out = dict(updated=now.strftime("%Y-%m-%d %H:%M"), day=day, marketOk=mk, index=idx, hits=hits,
+               rule="그날 +3%↑ · 위쪽 60%↑ 마감 · 거래량 1.5배↑ · 20일선 +8%↑ · 52주 고점 −10% 안 · 20일 +10%↑ · 거래대금 10억↑, 시장(코스피·코스닥) 50일선 위일 때만",
+               past=dict(pre=dict(n=1696, avg=0.69, med=0.13, win=0.52), post=dict(n=2289, avg=1.21, med=0.18, win=0.53), his=dict(n=18, avg=1.13), base=0.16),
+               note="종가에 사서 다음날 시가에 정리(그의 방식). 평균은 큰 갭 몇 개가 만들고 중앙은 +0.1~0.2%. 비용(약 0.25%) 빼면 얇음. 하락장엔 신호 거의 없음. 연구용 — 매수 권유 아님.",
+               score=dict(all=stat(done), marketOk=stat([b for b in done if b.get("market")]), marketNo=stat([b for b in done if not b.get("market")])),
+               book=book[-400:])
+    os.makedirs(DATA, exist_ok=True)
+    json.dump(out, open(BOOK, "w", encoding="utf-8"), ensure_ascii=False)
+    print(day, "시장", mk, "후보", [(h["name"], h["dayRet"]) for h in hits][:20], "채점", out["score"]["all"])
+
+if __name__ == "__main__":
+    main()

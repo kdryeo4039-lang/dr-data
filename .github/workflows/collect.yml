@@ -57,6 +57,12 @@ jobs:
         run: python kr.py stocks disc
         timeout-minutes: 30
         continue-on-error: true
+      - name: 종베 후보 (노라무 종가베팅 재현 + 다음날 시가 채점)
+        if: github.event.schedule != '20 22 * * 1-5'
+        working-directory: collect
+        run: python jb_scan.py
+        timeout-minutes: 20
+        continue-on-error: true
       - name: 주도주 꼭지 경고판
         working-directory: collect
         run: python leader_warn.py
