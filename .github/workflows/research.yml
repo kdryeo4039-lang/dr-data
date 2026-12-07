@@ -6,13 +6,15 @@ permissions:
 jobs:
   export:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install yfinance pandas
+      - run: pip install yfinance pandas finance-datareader lxml html5lib
       - run: python research/export_prices.py
+      - run: python research/export_krx.py
+        continue-on-error: true
       - name: research-data 브랜치로 올리기 (아티팩트는 세션에서 못 받음)
         run: |
           cd out
