@@ -197,8 +197,15 @@ def summarize(rows):
         return None
     f = sorted(r["f"] for r in rows)
     pct = lambda p: f[min(len(f) - 1, int(p * len(f)))]  # noqa: E731
-    return {"n": len(f), "up": round(sum(x > 0 for x in f) / len(f) * 100), "dn": round(sum(x < 0 for x in f) / len(f) * 100),
-            "med": round(st.median(f), 1), "p25": pct(0.25), "p75": pct(0.75)}
+    ups = [x for x in f if x > 0]
+    dns = [x for x in f if x < 0]
+    upAvg = round(st.mean(ups), 1) if ups else None   # 오를 때 평균 폭
+    dnAvg = round(st.mean(dns), 1) if dns else None   # 내릴 때 평균 폭
+    return {"n": len(f), "up": round(len(ups) / len(f) * 100), "dn": round(len(dns) / len(f) * 100),
+            "med": round(st.median(f), 1), "p25": pct(0.25), "p75": pct(0.75),
+            "upAvg": upAvg, "dnAvg": dnAvg, "ev": round(st.mean(f), 2),          # 기대값 = 전체 평균 변화
+            "pay": round(upAvg / -dnAvg, 2) if (upAvg and dnAvg) else None,      # 손익비 = 오를 때 평균 ÷ 내릴 때 평균
+            "p10": pct(0.10), "p90": pct(0.90)}
 
 
 def check_fc(obs):
