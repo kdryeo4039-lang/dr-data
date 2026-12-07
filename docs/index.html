@@ -1183,7 +1183,7 @@ async function kJB(){const el=$('#kJB');if(!el)return;try{const J=await ddGet('j
   const pc=v=>(v>0?'+':'')+(v*100).toFixed(1)+'%';
   const sc=(o,nm)=>o&&o.n?`<div class="rrow"><b>${nm}</b><span>${o.n}건 · 이긴 비율 ${(o.win*100).toFixed(0)}% · 평균 <b class="${o.avg>0?'ok':''}">${o.avg>0?'+':''}${o.avg}%</b> · 중앙 ${o.med}% · 비용 뺌 ${o.net}%</span></div>`:`<div class="rrow"><b>${nm}</b><span class="mut">아직 정산 없음</span></div>`;
   const hits=(J.hits||[]).slice(0,15);
-  el.innerHTML=`<div class="row sb"><h2 style="margin:0">종베 후보 <small class="mut">노라무 종가베팅 재현 · ${esc(J.day||'')} 마감 기준 · ${esc(J.updated||'')}</small></h2></div>
+  el.innerHTML=`<div class="row sb"><h2 style="margin:0">종베·눌림 후보 <small class="mut">노라무 종가베팅 재현 · ${esc(J.day||'')} 마감 기준 · ${esc(J.updated||'')}</small></h2></div>
   <p style="font-size:13px;margin:4px 0">시장 필터: ${J.marketOk?'<b class="ok">켜짐 (코스피·코스닥 50일선 위)</b>':'<b style="color:#d08a00">쉼 — 지수가 50일선 아래라 신호를 안 씀</b>'}</p>
   <p class="mut" style="font-size:12px;margin:4px 0">${esc(J.rule||'')}</p>
   <table class="tbl"><tr><th>종목</th><th style="text-align:right">종가</th><th style="text-align:right">오늘</th><th style="text-align:right">거래량</th><th style="text-align:right">20일선 위</th><th style="text-align:right">고점 대비</th><th>업종 돈</th></tr>
@@ -1192,7 +1192,16 @@ async function kJB(){const el=$('#kJB');if(!el)return;try{const J=await ddGet('j
   <p class="mut" style="font-size:12px;margin:6px 0">${esc(J.note||'')}</p>
   ${P.pre?`<p class="mut" style="font-size:12px">과거(시총 상위 800): 규칙 만들기 전 기간 ${P.pre.n}건 평균 +${P.pre.avg}% 중앙 +${P.pre.med}% · 규칙 기간 ${P.post.n}건 평균 +${P.post.avg}% · 그의 실제 종베 +${P.his.avg}%(${P.his.n}건) · 아무 종목 +${P.base}%.${P.sect?` 업종 돈 몰림(상위 30%) 신호는 +${P.sect.pre.avg}%(중앙 +${P.sect.pre.med}%) vs 나머지 +${P.sect.rest.avg}%(중앙 ${P.sect.rest.med}%) — 규칙 만들기 전 기간, 시장 필터 켜진 날.`:''}</p>`:''}
   <h3 style="margin:10px 0 4px">스스로 채점 <small class="mut">신호 날 종가 → 다음날 시가</small></h3>
-  ${sc(S.best,'필터 켜짐 + 업종 몰림')}${sc(S.marketOk,'필터 켜진 날 전부')}${sc(S.marketNo,'필터 쉰 날 (대조)')}`}
+  ${sc(S.best,'필터 켜짐 + 업종 몰림')}${sc(S.marketOk,'필터 켜진 날 전부')}${sc(S.marketNo,'필터 쉰 날 (대조)')}
+  ${(()=>{const U=J.sup;if(!U)return'';const SS=U.score||{},PP=U.past||{};
+    const sr=(o,nm)=>o&&o.n?`<div class="rrow"><b>${nm}</b><span>${o.n}건 · 이긴 비율 ${(o.win*100).toFixed(0)}% · 평균 ${o.avg>0?'+':''}${o.avg}% · 중앙 ${o.med}% · 평균 <b class="${o.avgR>0?'ok':''}">${o.avgR>0?'+':''}${o.avgR}R</b></span></div>`:`<div class="rrow"><b>${nm}</b><span class="mut">아직 정산 없음 (20일 보유라 늦게 쌓임)</span></div>`;
+    return `<h3 style="margin:14px 0 4px">눌림 후보 <small class="mut">지지 지키기 모양 전술 · 손절 = 최근 스윙 저점 · ${U.n||0}개</small></h3>
+    <p class="mut" style="font-size:12px;margin:4px 0">${esc(U.rule||'')}</p>
+    <table class="tbl"><tr><th>종목</th><th style="text-align:right">종가</th><th style="text-align:right">손절(스윙 저점)</th><th style="text-align:right">손절 폭</th><th style="text-align:right">고점 대비</th><th>업종 돈</th></tr>
+    ${(U.hits||[]).slice(0,12).map(h=>`<tr><td>${esc(h.name)} <small class="mut">${esc(h.code)}</small></td><td style="text-align:right">${Math.round(h.close).toLocaleString()}</td><td style="text-align:right">${Math.round(h.stop).toLocaleString()}</td><td style="text-align:right">−${(h.stopW*100).toFixed(1)}%</td><td style="text-align:right">${pc(h.fromHigh)}</td><td title="${esc(h.industry||'')}">${h.sect?'<b class="ok">몰림</b>':(h.sectPct!=null?'<span class="mut">'+Math.round(h.sectPct*100)+'%</span>':'<span class="mut">–</span>')}</td></tr>`).join('')||'<tr><td class="mut">오늘 후보 없음</td></tr>'}</table>
+    <p class="mut" style="font-size:12px;margin:6px 0">${esc(U.note||'')}${PP.pre?` 과거 평균R: 규칙 만들기 전 +${PP.pre.avgR} · 규칙 기간 +${PP.post.avgR} (아무 날 ${PP.base.pre}·${PP.base.post}) · 업종 몰림이면 +${PP.sect.pre}·+${PP.sect.post}.`:''}</p>
+    <h3 style="margin:10px 0 4px">눌림 스스로 채점 <small class="mut">손절 닿으면 다음날 시가, 아니면 20일 뒤 종가</small></h3>
+    ${sr(SS.best,'필터 켜짐 + 업종 몰림')}${sr(SS.marketOk,'필터 켜진 날 전부')}${sr(SS.marketNo,'필터 쉰 날 (대조)')}`})()}`}
   catch(e){el.innerHTML='<p class="mut">종베 후보 자료 없음 (다음 한국장 마감 수집부터)</p>'}}
 async function kLead(){const el=$('#kLead');if(!el)return;try{const J=await ddGet('leader_warn.json',900e3),P=J.past||{};
   const dot=(b,t)=>`<span title="${t}" style="display:inline-block;min-width:44px;text-align:center;border-radius:4px;padding:0 4px;font-size:12px;${b?'background:var(--dn,#e5484d);color:#fff':'color:var(--mut,#999);border:1px solid var(--line,#ddd)'}">${t}</span>`;

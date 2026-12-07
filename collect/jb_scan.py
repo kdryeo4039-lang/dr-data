@@ -37,7 +37,7 @@ def sector_rank(frames):
 
 def frame(code, n=300):
     d = naver_daily(code, n).rename(columns={"o": "Open", "h": "High", "l": "Low", "c": "Close", "v": "Volume"})
-    return d[(d.High > 0)].sort_index()
+    return d[(d.High > 0) & (d.Low > 0)].sort_index()
 
 def check(d):
     if len(d) < 220: return None
@@ -49,6 +49,30 @@ def check(d):
              ma20=C[j] / np.mean(C[j - 19:j + 1]) - 1, fromHigh=C[j] / H[max(0, j - 249):j + 1].max() - 1, ret20=C[j] / C[j - 20] - 1, val20=val20)
     f["hit"] = bool(f["dayRet"] >= 0.03 and f["closeLoc"] >= 0.6 and f["volX"] >= 1.5 and f["ma20"] >= 0.08 and f["fromHigh"] >= -0.10 and f["ret20"] >= 0.10 and val20 >= 1e9)
     return f
+
+def swings_low(L, H, th):
+    lows = []; mode = "dn"; ext = L[0]; ei = 0
+    for i in range(1, len(L)):
+        if mode == "dn":
+            if L[i] < ext: ext, ei = L[i], i
+            elif H[i] / ext - 1 > th: lows.append((ei, ext)); mode = "up"; ext, ei = H[i], i
+        else:
+            if H[i] > ext: ext, ei = H[i], i
+            elif 1 - L[i] / ext > th: mode = "dn"; ext, ei = L[i], i
+    return lows
+
+def sup_check(d):
+    """눌림 자리(노라무 '지지 지키기' 16건 모양에서 뽑은 전술 — 그의 고르기 재현은 아님):
+    20일 고점 돌파 없음 · 20일선 ±5% · 최근 스윙 저점이 6봉 안 · 52주 고점 −15% 아래 · 손절(스윙 저점)까지 3~8%."""
+    if len(d) < 260: return None
+    H, L, C, V = (d[k].values.astype(float) for k in ("High", "Low", "Close", "Volume")); j = len(d) - 1
+    if np.mean(C[-20:] * V[-20:]) < 1e9: return None
+    th = max(0.05, 2.0 * np.median((H[j-60:j+1] - L[j-60:j+1]) / C[j-60:j+1]))
+    lows = swings_low(L[j-120:j+1], H[j-120:j+1], th)
+    if not lows: return None
+    since = 120 - lows[-1][0]; stop = float(lows[-1][1]); sw = C[j] / stop - 1
+    ok = (C[j] <= H[j-20:j].max()) and abs(C[j] / C[j-19:j+1].mean() - 1) <= 0.05 and since <= 6 and C[j] / H[j-250:j+1].max() - 1 <= -0.15 and 0.03 <= sw <= 0.08
+    return dict(hit=bool(ok), stop=stop, stopW=round(float(sw), 4), fromHigh=round(float(C[j] / H[j-250:j+1].max() - 1), 4), since=int(since))
 
 def market_ok():
     out = {}
@@ -69,7 +93,7 @@ def main():
     for m in ("KOSPI", "KOSDAQ"):
         top += [t for t in naver_top(m, 430) if not str(t.get("name", "")).startswith(ETF) and "ETN" not in str(t.get("name", "")) and str(t["code"]).endswith("0")][:400]
     names = {t["code"]: t["name"] for t in top}
-    today = None; hits = []; frames = {}
+    today = None; hits = []; frames = {}; sups = []
     pend = {b["code"] for b in book if b.get("nextOpen") is None}
     for t in top:
         c = t["code"]
@@ -77,6 +101,9 @@ def main():
             d = frame(c); frames[c] = d
             today = max(today, d.index[-1]) if today is not None else d.index[-1]
             f = check(d)
+            g = sup_check(d)
+            if g and g["hit"]:
+                sups.append(dict(code=c, name=names[c], close=float(d.Close.iat[-1]), last=str(d.index[-1].date()), **{k: v for k, v in g.items() if k != "hit"}))
             if f and f["hit"]:
                 hits.append(dict(code=c, name=names[c], close=float(d.Close.iat[-1]), last=str(d.index[-1].date()), **{k: round(float(v), 4) for k, v in f.items() if k != "hit"}))
         except Exception as e: print("skip", c, e)
@@ -98,7 +125,43 @@ def main():
         pct, nm = rk(h["code"]) if rk else (None, None)
         h["sectPct"] = pct; h["industry"] = nm; h["sect"] = bool(pct is not None and pct >= 0.7)
     hits.sort(key=lambda h: (not h["sect"], -h["volX"]))
-    hits.sort(key=lambda h: -h["volX"])
+    sups = [h for h in sups if h.pop("last") == day]
+    for h in sups:
+        pct, nm = rk(h["code"]) if rk else (None, None)
+        h["sectPct"] = pct; h["industry"] = nm; h["sect"] = bool(pct is not None and pct >= 0.7)
+    sups.sort(key=lambda h: (not h["sect"], h["stopW"]))
+    sbook = old.get("sup", {}).get("book", [])
+    # 눌림 장부 채점: 종가가 손절(스윙 저점) 아래로 마감하면 다음날 시가에 정리, 아니면 20봉 뒤 종가
+    for b in sbook:
+        if b.get("ret") is not None: continue
+        d = frames.get(b["code"])
+        if d is None:
+            try: d = frame(b["code"], 60)
+            except Exception: continue
+        aft = d[d.index > pd.Timestamp(b["date"])]
+        ex = None
+        for k in range(min(len(aft), 20)):
+            if aft.Close.iat[k] < b["stop"]:
+                if k + 1 < len(aft): ex = (float(aft.Open.iat[k + 1]), str(aft.index[k + 1].date()), "손절")
+                break
+        else:
+            if len(aft) >= 20: ex = (float(aft.Close.iat[19]), str(aft.index[19].date()), "20일")
+        if ex:
+            r = ex[0] / b["close"] - 1; risk = b["close"] / b["stop"] - 1
+            b.update(ret=round(r * 100, 2), R=round(r / risk, 2) if risk > 0 else None, exitDate=ex[1], how=ex[2])
+    if not any(b["date"] == day for b in sbook):
+        for h in sups:
+            sbook.append(dict(date=day, code=h["code"], name=h["name"], close=h["close"], stop=h["stop"], market=mk, sect=h["sect"], ret=None))
+    sdone = [b for b in sbook if b.get("ret") is not None]
+    def rstat(rows):
+        if not rows: return None
+        R = np.array([min(5, x["R"]) for x in rows if x.get("R") is not None]); r = np.array([x["ret"] for x in rows])
+        return dict(n=len(r), avg=round(float(r.mean()), 2), med=round(float(np.median(r)), 2), win=round(float((r > 0).mean()), 2), avgR=round(float(R.mean()), 2) if len(R) else None)
+    sup_out = dict(hits=sups[:40], n=len(sups), book=sbook[-600:],
+                   rule="20일 고점 돌파 없음 · 20일선 ±5% · 스윙 저점 6봉 안 · 52주 고점 −15% 아래 · 손절(스윙 저점)까지 3~8% · 거래대금 10억↑, 시장 50일선 위일 때만",
+                   past=dict(pre=dict(avgR=0.23, med=-3.17), post=dict(avgR=0.15, med=-3.73), base=dict(pre=-0.14, post=-0.26), sect=dict(pre=0.58, post=0.47), rest=dict(pre=0.37, post=0.25)),
+                   note="그의 '지지 지키기' 콜 16건 모양에서 뽑은 전술(그가 실제 고른 날은 5%만 걸림 → 따라 하기 아님). 손절 = 최근 스윙 저점 종가 이탈, 20일 보유. 몇 번 크게 먹고 자주 짧게 잘리는 모양(중앙 −3%대). 연구용.",
+                   score=dict(best=rstat([b for b in sdone if b.get("market") and b.get("sect")]), marketOk=rstat([b for b in sdone if b.get("market")]), marketNo=rstat([b for b in sdone if not b.get("market")])))
     if not any(b["date"] == day for b in book):
         for h in hits:
             book.append(dict(date=day, code=h["code"], name=h["name"], close=h["close"], market=mk, sect=h.get("sect"), nextOpen=None, ret=None))
@@ -114,10 +177,11 @@ def main():
                note="종가에 사서 다음날 시가에 정리(그의 방식). 평균은 큰 갭 몇 개가 만들고 중앙은 +0.1~0.2%. 비용(약 0.25%) 빼면 얇음. 하락장엔 신호 거의 없음. 연구용 — 매수 권유 아님.",
                score=dict(all=stat(done), marketOk=stat([b for b in done if b.get("market")]), marketNo=stat([b for b in done if not b.get("market")]),
                          best=stat([b for b in done if b.get("market") and b.get("sect")])),
-               book=book[-400:])
+               book=book[-400:], sup=sup_out)
     os.makedirs(DATA, exist_ok=True)
     json.dump(out, open(BOOK, "w", encoding="utf-8"), ensure_ascii=False)
     print(day, "시장", mk, "후보", [(h["name"], h["dayRet"]) for h in hits][:20], "채점", out["score"]["all"])
+    print("눌림 후보", len(sups), [(h["name"], h["stopW"], h["sect"]) for h in sups][:15])
 
 if __name__ == "__main__":
     main()
