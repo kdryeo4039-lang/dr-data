@@ -220,6 +220,8 @@ async function onMessage(env, m) {
   // 그 밖의 글 = 강사 글로 보고 자리 해석
   const px = await lastPrice(cfg.c);
   const src = (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글';
+  // 12/8 고침: 긴 글은 AI가 30초를 넘겨 Cloudflare가 뒤 작업을 말없이 끊었음(봇 먹통) → 먼저 받았다고 답하고, AI는 시간 제한
+  await say(env, `📥 ${src} 받았어요 (${text.length}자). 자리 읽는 중…`);
   let ai = null; try { ai = await aiZones(env, text, px); } catch (e) { ai = null; }
   const rule = parseZones(text, px);
   const useRule = !(ai && ai.zones.length);
@@ -318,9 +320,13 @@ async function aiZones(env, text, px) {
   if (!env.AI) return null;
   const messages = [{ role: 'system', content: AI_SYS }, { role: 'user', content: `현재 BTC 가격: ${Math.round(px)}\n\n글:\n${text.normalize('NFKC').slice(0, 9000)}` }];
   let empty = null;
+  const t0 = Date.now(), BUDGET = 22000;                     // 뒤 작업 전체 30초 한도 안에서 끝내기 (남은 시간은 규칙 해석·등록·답장)
   for (const model of AI_MODELS) {
+    const left = BUDGET - (Date.now() - t0);
+    if (left < 5000) break;
     try {
-      const r = await env.AI.run(model, { messages, max_tokens: 1500, temperature: 0.1 });
+      const r = await Promise.race([env.AI.run(model, { messages, max_tokens: 1500, temperature: 0.1 }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('AI 시간 초과')), left))]);
       const raw = typeof r === 'string' ? r : r && (typeof r.response === 'string' ? r.response : r.response ? JSON.stringify(r.response)
         : r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content : r.output_text || '');
       const j = parseAiJson(raw);
