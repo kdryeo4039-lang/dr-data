@@ -1,0 +1,27 @@
+name: tg-diag
+# 봇 먹통 점검: 텔레그램 웹훅 상태(밀린 메시지 수·마지막 오류)만 찍음. 토큰·주소·글 내용은 안 찍음.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 웹훅 상태
+        env:
+          T: ${{ secrets.TG_BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,datetime as dt
+          t=os.environ.get('T')
+          if not t: print('TG_BOT_TOKEN 없음'); raise SystemExit
+          r=json.load(urllib.request.urlopen(f'https://api.telegram.org/bot{t}/getWebhookInfo',timeout=15))['result']
+          f=lambda s: dt.datetime.fromtimestamp(s,dt.timezone(dt.timedelta(hours=9))).strftime('%m-%d %H:%M') if s else None
+          print('웹훅 주소 있음:', bool(r.get('url')), '| workers.dev:', 'workers.dev' in (r.get('url') or ''))
+          print('밀린 메시지:', r.get('pending_update_count'))
+          print('마지막 오류 시각:', f(r.get('last_error_date')), '| 내용:', r.get('last_error_message'))
+          print('마지막 동기화 오류:', f(r.get('last_synchronization_error_date')))
+          print('허용 업데이트:', r.get('allowed_updates'))
+          PY
