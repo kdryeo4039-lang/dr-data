@@ -74,6 +74,20 @@ def sup_check(d):
     ok = (C[j] <= H[j-20:j].max()) and abs(C[j] / C[j-19:j+1].mean() - 1) <= 0.05 and since <= 6 and C[j] / H[j-250:j+1].max() - 1 <= -0.15 and 0.03 <= sw <= 0.08
     return dict(hit=bool(ok), stop=stop, stopW=round(float(sw), 4), fromHigh=round(float(C[j] / H[j-250:j+1].max() - 1), 4), since=int(since))
 
+def env_check(d):
+    """노라무 P565(공개 글) '이평 정배열 + 엔벨로프(20,9) 하단 터치 → 반등'. 오늘 저가가 처음 엔벨 하단(20일선 −9%)에 닿음.
+    지난 검증(국장 상위 800, 2024-06~): 1ATR 먼저 닿기 이김 0.57/짐 0.39(순 +0.18), 정배열 없는 터치 순 +0.08. 앞/뒤 절반 +0.22/+0.15."""
+    if len(d) < 260: return None
+    C = d.Close.astype(float); L = d.Low.astype(float); H = d.High.astype(float); O = d.Open.astype(float)
+    m = {n: C.rolling(n).mean() for n in (20, 60, 120, 240)}
+    if np.mean((C * d.Volume).iloc[-20:]) < 1e9: return None
+    env = m[20] * 0.91
+    up = m[20].iat[-1] > m[60].iat[-1] > m[120].iat[-1] > m[240].iat[-1]
+    touch = L.iat[-1] <= env.iat[-1] and L.iat[-2] > env.iat[-2]
+    atr = float(((H - L) / C).iloc[-21:-1].mean())
+    entry = float(min(O.iat[-1], env.iat[-1]))
+    return dict(hit=bool(up and touch), entry=round(entry, 1), atr=round(atr, 4), gap60=round(float(m[60].iat[-1] / m[240].iat[-1] - 1), 3))
+
 def market_ok():
     out = {}
     for sym in ("KOSPI", "KOSDAQ"):
@@ -93,7 +107,7 @@ def main():
     for m in ("KOSPI", "KOSDAQ"):
         top += [t for t in naver_top(m, 430) if not str(t.get("name", "")).startswith(ETF) and "ETN" not in str(t.get("name", "")) and str(t["code"]).endswith("0")][:400]
     names = {t["code"]: t["name"] for t in top}
-    today = None; hits = []; frames = {}; sups = []
+    today = None; hits = []; frames = {}; sups = []; envs = []
     pend = {b["code"] for b in book if b.get("nextOpen") is None}
     for t in top:
         c = t["code"]
@@ -104,6 +118,9 @@ def main():
             g = sup_check(d)
             if g and g["hit"]:
                 sups.append(dict(code=c, name=names[c], close=float(d.Close.iat[-1]), last=str(d.index[-1].date()), **{k: v for k, v in g.items() if k != "hit"}))
+            e = env_check(d)
+            if e and e["hit"]:
+                envs.append(dict(code=c, name=names[c], close=float(d.Close.iat[-1]), last=str(d.index[-1].date()), **{k: v for k, v in e.items() if k != "hit"}))
             if f and f["hit"]:
                 hits.append(dict(code=c, name=names[c], close=float(d.Close.iat[-1]), last=str(d.index[-1].date()), **{k: round(float(v), 4) for k, v in f.items() if k != "hit"}))
         except Exception as e: print("skip", c, e)
@@ -162,6 +179,32 @@ def main():
                    past=dict(pre=dict(avgR=0.23, med=-3.17), post=dict(avgR=0.15, med=-3.73), base=dict(pre=-0.14, post=-0.26), sect=dict(pre=0.58, post=0.47), rest=dict(pre=0.37, post=0.25)),
                    note="그의 '지지 지키기' 콜 16건 모양에서 뽑은 전술(그가 실제 고른 날은 5%만 걸림 → 따라 하기 아님). 손절 = 최근 스윙 저점 종가 이탈, 20일 보유. 몇 번 크게 먹고 자주 짧게 잘리는 모양(중앙 −3%대). 연구용.",
                    score=dict(best=rstat([b for b in sdone if b.get("market") and b.get("sect")]), marketOk=rstat([b for b in sdone if b.get("market")]), marketNo=rstat([b for b in sdone if not b.get("market")])))
+    # 엔벨 장부: 진입 = 엔벨 하단가(갭하락이면 시가). 다음 10봉 안에 +1ATR 먼저 = 이김, −1ATR 먼저(같은 날 둘 다 포함) = 짐, 10봉 끝 = 무승부
+    envs = [h for h in envs if h.pop("last") == day]
+    ebook = old.get("env", {}).get("book", [])
+    for b in ebook:
+        if b.get("res") is not None: continue
+        d = frames.get(b["code"])
+        if d is None:
+            try: d = frame(b["code"], 40)
+            except Exception: continue
+        aft = d[d.index > pd.Timestamp(b["date"])]; e, a = b["entry"], b["atr"]; res = None
+        for k in range(min(len(aft), 10)):
+            if aft.Low.iat[k] <= e * (1 - a): res = (-1, str(aft.index[k].date())); break
+            if aft.High.iat[k] >= e * (1 + a): res = (1, str(aft.index[k].date())); break
+        else:
+            if len(aft) >= 10: res = (0, str(aft.index[9].date()))
+        if res: b.update(res=res[0], resDate=res[1])
+    if not any(b["date"] == day for b in ebook):
+        for h in envs:
+            ebook.append(dict(date=day, code=h["code"], name=h["name"], entry=h["entry"], atr=h["atr"], market=mk, res=None))
+    edone = [b for b in ebook if b.get("res") is not None]
+    env_out = dict(hits=envs[:40], n=len(envs), book=ebook[-600:],
+                   rule="20>60>120>240일선 정배열 · 오늘 저가가 처음 20일선 −9%(엔벨로프 20/9 하단)에 닿음 · 거래대금 10억↑",
+                   past=dict(all=dict(win=0.57, lose=0.39), noTrend=dict(win=0.53, lose=0.45), pre=0.22, post=0.15),
+                   note="노라무 공개 글(6/29 '기법') 그대로. 엔벨 하단가에 사서 1ATR 위·아래 중 먼저 닿는 쪽으로 채점(10봉). 지난 검증 순 +0.18R, 비용 빼면 +0.13R 안팎. 연구용.",
+                   score=dict(n=len(edone), win=round(float(np.mean([b["res"] == 1 for b in edone])), 2) if edone else None,
+                              lose=round(float(np.mean([b["res"] == -1 for b in edone])), 2) if edone else None))
     if not any(b["date"] == day for b in book):
         for h in hits:
             book.append(dict(date=day, code=h["code"], name=h["name"], close=h["close"], market=mk, sect=h.get("sect"), nextOpen=None, ret=None))
@@ -177,10 +220,11 @@ def main():
                note="종가에 사서 다음날 시가에 정리(그의 방식). 평균은 큰 갭 몇 개가 만들고 중앙은 +0.1~0.2%. 비용(약 0.25%) 빼면 얇음. 하락장엔 신호 거의 없음. 연구용 — 매수 권유 아님.",
                score=dict(all=stat(done), marketOk=stat([b for b in done if b.get("market")]), marketNo=stat([b for b in done if not b.get("market")]),
                          best=stat([b for b in done if b.get("market") and b.get("sect")])),
-               book=book[-400:], sup=sup_out)
+               book=book[-400:], sup=sup_out, env=env_out)
     os.makedirs(DATA, exist_ok=True)
     json.dump(out, open(BOOK, "w", encoding="utf-8"), ensure_ascii=False)
     print(day, "시장", mk, "후보", [(h["name"], h["dayRet"]) for h in hits][:20], "채점", out["score"]["all"])
+    print("엔벨 후보", len(envs), [(h["name"], h["entry"]) for h in envs][:15])
     print("눌림 후보", len(sups), [(h["name"], h["stopW"], h["sect"]) for h in sups][:15])
 
 if __name__ == "__main__":

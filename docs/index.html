@@ -1201,7 +1201,14 @@ async function kJB(){const el=$('#kJB');if(!el)return;try{const J=await ddGet('j
     ${(U.hits||[]).slice(0,12).map(h=>`<tr><td>${esc(h.name)} <small class="mut">${esc(h.code)}</small></td><td style="text-align:right">${Math.round(h.close).toLocaleString()}</td><td style="text-align:right">${Math.round(h.stop).toLocaleString()}</td><td style="text-align:right">−${(h.stopW*100).toFixed(1)}%</td><td style="text-align:right">${pc(h.fromHigh)}</td><td title="${esc(h.industry||'')}">${h.sect?'<b class="ok">몰림</b>':(h.sectPct!=null?'<span class="mut">'+Math.round(h.sectPct*100)+'%</span>':'<span class="mut">–</span>')}</td></tr>`).join('')||'<tr><td class="mut">오늘 후보 없음</td></tr>'}</table>
     <p class="mut" style="font-size:12px;margin:6px 0">${esc(U.note||'')}${PP.pre?` 과거 평균R: 규칙 만들기 전 +${PP.pre.avgR} · 규칙 기간 +${PP.post.avgR} (아무 날 ${PP.base.pre}·${PP.base.post}) · 업종 몰림이면 +${PP.sect.pre}·+${PP.sect.post}.`:''}</p>
     <h3 style="margin:10px 0 4px">눌림 스스로 채점 <small class="mut">손절 닿으면 다음날 시가, 아니면 20일 뒤 종가</small></h3>
-    ${sr(SS.best,'필터 켜짐 + 업종 몰림')}${sr(SS.marketOk,'필터 켜진 날 전부')}${sr(SS.marketNo,'필터 쉰 날 (대조)')}`})()}`}
+    ${sr(SS.best,'필터 켜짐 + 업종 몰림')}${sr(SS.marketOk,'필터 켜진 날 전부')}${sr(SS.marketNo,'필터 쉰 날 (대조)')}`})()}
+  ${(()=>{const E=J.env;if(!E)return'';const ES=E.score||{},EP=E.past||{};
+    return `<h3 style="margin:14px 0 4px">엔벨 하단 반등 후보 <small class="mut">노라무 공개 기법 그대로 · ${E.n||0}개</small></h3>
+    <p class="mut" style="font-size:12px;margin:4px 0">${esc(E.rule||'')}</p>
+    <table class="tbl"><tr><th>종목</th><th style="text-align:right">진입(엔벨 하단)</th><th style="text-align:right">종가</th><th style="text-align:right">1ATR</th><th style="text-align:right">60/240 이격</th></tr>
+    ${(E.hits||[]).slice(0,12).map(h=>`<tr><td>${esc(h.name)} <small class="mut">${esc(h.code)}</small></td><td style="text-align:right">${Math.round(h.entry).toLocaleString()}</td><td style="text-align:right">${Math.round(h.close).toLocaleString()}</td><td style="text-align:right">${(h.atr*100).toFixed(1)}%</td><td style="text-align:right">${pc(h.gap60)}</td></tr>`).join('')||'<tr><td class="mut">오늘 후보 없음</td></tr>'}</table>
+    <p class="mut" style="font-size:12px;margin:6px 0">${esc(E.note||'')}${EP.all?` 과거: 이김 ${Math.round(EP.all.win*100)}% · 짐 ${Math.round(EP.all.lose*100)}% (정배열 없는 터치 ${Math.round(EP.noTrend.win*100)}%·${Math.round(EP.noTrend.lose*100)}%).`:''}</p>
+    <div class="rrow"><b>엔벨 스스로 채점</b><span>${ES.n?`${ES.n}건 · 1ATR 먼저 이김 ${Math.round(ES.win*100)}% · 짐 ${Math.round(ES.lose*100)}%`:'<span class="mut">아직 정산 없음 (최대 10봉)</span>'}</span></div>`})()}`}
   catch(e){el.innerHTML='<p class="mut">종베 후보 자료 없음 (다음 한국장 마감 수집부터)</p>'}}
 async function kLead(){const el=$('#kLead');if(!el)return;try{const J=await ddGet('leader_warn.json',900e3),P=J.past||{};
   const dot=(b,t)=>`<span title="${t}" style="display:inline-block;min-width:44px;text-align:center;border-radius:4px;padding:0 4px;font-size:12px;${b?'background:var(--dn,#e5484d);color:#fff':'color:var(--mut,#999);border:1px solid var(--line,#ddd)'}">${t}</span>`;
