@@ -177,7 +177,7 @@ def main():
     sup_out = dict(hits=sups[:40], n=len(sups), book=sbook[-600:],
                    rule="20일 고점 돌파 없음 · 20일선 ±5% · 스윙 저점 6봉 안 · 52주 고점 −15% 아래 · 손절(스윙 저점)까지 3~8% · 거래대금 10억↑, 시장 50일선 위일 때만",
                    past=dict(pre=dict(avgR=0.23, med=-3.17), post=dict(avgR=0.15, med=-3.73), base=dict(pre=-0.14, post=-0.26), sect=dict(pre=0.58, post=0.47), rest=dict(pre=0.37, post=0.25)),
-                   note="그의 '지지 지키기' 콜 16건 모양에서 뽑은 전술(그가 실제 고른 날은 5%만 걸림 → 따라 하기 아님). 손절 = 최근 스윙 저점 종가 이탈, 20일 보유. 몇 번 크게 먹고 자주 짧게 잘리는 모양(중앙 −3%대). 연구용.",
+                   note="[12/10 재검증: 철회] 날짜별로 묶어 다시 세니 같은 종목의 아무 날과 차이 없음(+0.75% vs +0.57%, 시장 필터 시 +1.65% vs +1.71%). 그의 눌림 콜 16건 중 4건만 잡음. 비교용으로만 남김 — 이 후보에 근거가 있다고 보지 말 것.",
                    score=dict(best=rstat([b for b in sdone if b.get("market") and b.get("sect")]), marketOk=rstat([b for b in sdone if b.get("market")]), marketNo=rstat([b for b in sdone if not b.get("market")])))
     # 엔벨 장부: 진입 = 엔벨 하단가(갭하락이면 시가). 다음 10봉 안에 +1ATR 먼저 = 이김, −1ATR 먼저(같은 날 둘 다 포함) = 짐, 10봉 끝 = 무승부
     envs = [h for h in envs if h.pop("last") == day]
@@ -202,7 +202,7 @@ def main():
     env_out = dict(hits=envs[:40], n=len(envs), book=ebook[-600:],
                    rule="20>60>120>240일선 정배열 · 오늘 저가가 처음 20일선 −9%(엔벨로프 20/9 하단)에 닿음 · 거래대금 10억↑",
                    past=dict(all=dict(win=0.57, lose=0.39), noTrend=dict(win=0.53, lose=0.45), pre=0.22, post=0.15),
-                   note="노라무 공개 글(6/29 '기법') 그대로. 엔벨 하단가에 사서 1ATR 위·아래 중 먼저 닿는 쪽으로 채점(10봉). 지난 검증 순 +0.18R, 비용 빼면 +0.13R 안팎. 연구용.",
+                   note="노라무 공개 글(6/29 '기법') 그대로. [12/10 재검증] 미래 정보 제거 + 그의 운용(손절 5%·20일선 반익절·나머지 본절·20일)으로 다시 셈: 날짜별 +0.14R ±0.12, 별도 검산 +0.15R로 일치. 단 2026-02 이후 −0.04R로 효과 없음. 최근엔 근거 약함 — 관찰용.",
                    score=dict(n=len(edone), win=round(float(np.mean([b["res"] == 1 for b in edone])), 2) if edone else None,
                               lose=round(float(np.mean([b["res"] == -1 for b in edone])), 2) if edone else None))
     if not any(b["date"] == day for b in book):
@@ -217,7 +217,7 @@ def main():
                rule="그날 +3%↑ · 위쪽 60%↑ 마감 · 거래량 1.5배↑ · 20일선 +8%↑ · 52주 고점 −10% 안 · 20일 +10%↑ · 거래대금 10억↑, 시장(코스피·코스닥) 50일선 위일 때만",
                past=dict(pre=dict(n=1696, avg=0.69, med=0.13, win=0.52), post=dict(n=2289, avg=1.21, med=0.18, win=0.53), his=dict(n=18, avg=1.13), base=0.16,
                          sect=dict(pre=dict(n=659, avg=0.88, med=0.22), rest=dict(n=702, avg=0.56, med=0.0))),
-               note="종가에 사서 다음날 시가에 정리(그의 방식). 평균은 큰 갭 몇 개가 만들고 중앙은 +0.1~0.2%. 비용(약 0.25%) 빼면 얇음. 하락장엔 신호 거의 없음. 연구용 — 매수 권유 아님.",
+               note="종가에 사서 다음날 시가에 정리(그의 방식). [12/10 재검증] 날짜별로 묶어 비용 뺀 값: 규칙만 +0.11% ±0.19(0과 구별 안 됨), 시장 필터 시 +0.45% ±0.20. 단순 '강한 마감+시장 필터'도 +0.30%라 규칙 고유 몫은 +0.15% 안팎. 2026 3·4분기는 마이너스. 연구용 — 매수 권유 아님.",
                score=dict(all=stat(done), marketOk=stat([b for b in done if b.get("market")]), marketNo=stat([b for b in done if not b.get("market")]),
                          best=stat([b for b in done if b.get("market") and b.get("sect")])),
                book=book[-400:], sup=sup_out, env=env_out)
