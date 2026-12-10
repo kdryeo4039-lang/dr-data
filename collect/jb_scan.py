@@ -217,7 +217,7 @@ def main():
                rule="그날 +3%↑ · 위쪽 60%↑ 마감 · 거래량 1.5배↑ · 20일선 +8%↑ · 52주 고점 −10% 안 · 20일 +10%↑ · 거래대금 10억↑, 시장(코스피·코스닥) 50일선 위일 때만",
                past=dict(pre=dict(n=1696, avg=0.69, med=0.13, win=0.52), post=dict(n=2289, avg=1.21, med=0.18, win=0.53), his=dict(n=18, avg=1.13), base=0.16,
                          sect=dict(pre=dict(n=659, avg=0.88, med=0.22), rest=dict(n=702, avg=0.56, med=0.0))),
-               note="종가에 사서 다음날 시가에 정리(그의 방식). [12/10 재검증] 날짜별로 묶어 비용 뺀 값: 규칙만 +0.11% ±0.19(0과 구별 안 됨), 시장 필터 시 +0.45% ±0.20. 단순 '강한 마감+시장 필터'도 +0.30%라 규칙 고유 몫은 +0.15% 안팎. 2026 3·4분기는 마이너스. 연구용 — 매수 권유 아님.",
+               note="종가에 사서 다음날 시가에 정리(그의 방식). [12/10 재검증·별도 검산 일치] 날짜별·비용 뺀 값, 시장 필터 포함 +0.44% ±0.20. 그런데 규칙을 뽑은 기간(2025-11~) +0.81%, 그 이전 +0.15% ±0.22로 단순 '강한 마감+시장 필터'(+0.23%)보다 못함 → 규칙 고유의 우위는 확인 안 됨. 남는 건 강한 마감+시장 필터 효과. 연구용 — 매수 권유 아님.",
                score=dict(all=stat(done), marketOk=stat([b for b in done if b.get("market")]), marketNo=stat([b for b in done if not b.get("market")]),
                          best=stat([b for b in done if b.get("market") and b.get("sect")])),
                book=book[-400:], sup=sup_out, env=env_out)
