@@ -3085,10 +3085,10 @@ function machPlan(M){
   P.push({id:'E',name:'박스 하단 이탈 → 아래로 열림',path:[last,lo,lo*0.995+H*0.08,S3.p],
     trig:`${Math.round(lo).toLocaleString()} 아래 날봉 마감`,act:'박스 롱 접기, 되돌림 숏',inv:`다시 박스 안 마감`,rank:bear?'중간':'낮음',to:S3});
   // 12/11 백테스트(2025-02~2026-11, 651일): '정렬로 고른 방향'은 첫 방향 44%로 동전보다 못했고, '가까운 쪽에 먼저 닿는다'가 79% → 등급은 거리로
-  const dUp=R1.lo/last-1,dDn=1-(s1||lo)/last,upFirst=dUp<dDn;
+  const dUp=R1.lo/last-1,dDn=1-(s1||lo)/last,upFirst=dUp<dDn;const pUp=dDn/(dUp+dDn);
   P.forEach(q=>{q.rank=q.id==='A'?(upFirst?'높음':'중간'):q.id==='B'?(upFirst?'중간':'높음'):q.id==='C'?(S1&&!upFirst?'중간':'중간'):'낮음'});
   const ord={높음:0,중간:1,낮음:2};P.sort((a,b)=>ord[a.rank]-ord[b.rank]);
-  return{P,R1,R2,S1,S2,S3,score,bear,bull}}
+  return{P,R1,R2,S1,S2,S3,score,bear,bull,pUp}}
 function machDraw(M,PL){const B=M.H4.slice(-90),W=Math.max(360,($('#mcBox').clientWidth||800)-6),Hh=330,padL=8,padR=64,fut=Math.round(B.length*0.75);
   const allP=B.flatMap(b=>[b.high,b.low]).concat(PL.P.flatMap(p=>p.path),[PL.R1.hi,PL.S3.p,M.box.hi,M.box.lo]);
   let mn=Math.min(...allP),mx=Math.max(...allP);const sp=mx-mn;mn-=sp*.03;mx+=sp*.03;
@@ -3109,10 +3109,11 @@ function machDraw(M,PL){const B=M.H4.slice(-90),W=Math.max(360,($('#mcBox').clie
 function machPlanHTML(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString();
   return`<div class="row sb" style="margin:10px 0 4px"><b style="font-size:14.5px">시나리오 그림 <span class="tr wait">기계 초안 · 미검증</span></b><span class="mut" style="font-size:12px">정렬 점수 ${PL.score>0?'+':''}${PL.score} (주3·날2·4H1·1H0.5, 상승+ 하락−) → ${PL.bear?'하락 정렬':PL.bull?'상승 정렬':'엇갈림'}</span></div>
   ${machDraw(M,PL)}
-  <div class="mut" style="font-size:12px;margin:4px 0 6px">굵은 노란선 = 가능성 높음 · 흰 점선 = 중간 · 회색 점선 = 낮음 · 빨간 띠 = 위 저항(겹친 선) · 초록 점선 = 아래 첫 지지 · 노란 점선 상자 = 큰 틀 박스. 경로 길이(시간)는 최근 4시간봉 평균 움직임으로 어림한 것이에요.</div>
+  <div class="stat" style="margin:6px 0"><small>기본 확률 (거리만으로 계산 · 무작위 걸음 기준)</small><b>위 저항 먼저 ${Math.round(PL.pUp*100)}% · 아래 지지 먼저 ${100-Math.round(PL.pUp*100)}%</b><span class="mut" style="font-size:12px;display:block">과거 651일에서 실제와 거의 같았어요(구간별 ±5%p 안팎, 0.3~0.5 구간만 실제가 13%p 낮음). 예측이 아니라 출발점이에요.</span></div>
+  <div class="mut" style="font-size:12px;margin:4px 0 6px">굵은 노란선 = 먼저 닿을 쪽(가까운 쪽) · 흰 점선 = 그다음 · 회색 점선 = 돌파·이탈 · 빨간 띠 = 위 저항(겹친 선) · 초록 점선 = 아래 첫 지지 · 노란 점선 상자 = 큰 틀 박스. 경로 길이(시간)는 최근 4시간봉 평균 움직임으로 어림한 것이에요.</div>
   ${PL.P.map(p=>`<div class="kline ${p.rank==='높음'?'warn':''}"><small>${p.id} · ${p.rank}</small><b>${esc(p.name)}</b><span style="width:100%">조건: ${esc(p.trig)}</span><span style="width:100%">대응: ${esc(p.act)} · 무효화: ${esc(p.inv)}${p.to?` · 다음 목표 ${f(p.to.p)} (${esc(p.to.why)})`:''}</span></div>`).join('')}
   <div class="vnote"><b>과거 시험(BTC 2025-02~2026-11, 651일, 그날까지 자료만 사용)</b><br>
-  · 먼저 닿는 쪽: '가까운 쪽 먼저' 79% → 등급은 이걸로 정해요. (프레임 정렬로 고른 방향은 44%로 동전보다 못해서 버렸어요)<br>
+  · 먼저 닿는 쪽: '가까운 쪽 먼저'가 79%였지만, 이건 실력이 아니라 거리 계산이에요 — 가격이 아무렇게나 움직여도(무작위 걸음) 77%가 나와요. 그래서 등급 대신 <b>거리로 계산한 기본 확률</b>을 보여 줘요. (프레임 정렬로 고른 방향은 44%로 오히려 나빠서 버렸어요)<br>
   · 위 저항(겹친 선)에서 숏 반응(3% 먼저 vs 1% 위로 뚫림): 34~36% — 같은 거리 아무 가격 38%와 같아요. <b>겹친 선이라고 더 잘 막히지 않았어요.</b><br>
   · 박스 하단 롱 반응: 31% — 아무 가격 32%와 같아요.<br>
   → 이 그림은 '어디까지 갈 수 있나 / 무엇을 기다리나'를 보여 주는 지도이고, 자리에서의 반응 확률은 아직 예측하지 못해요.</div>`}
