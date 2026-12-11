@@ -152,7 +152,33 @@ def main():
     print("종목", len(rows))
 
 
+LONG = {"NDX": "^NDX", "GSPC": "^GSPC", "QQQ": "QQQ", "SPY": "SPY", "SOXX": "SOXX", "NVDA": "NVDA", "TSLA": "TSLA", "AAPL": "AAPL",
+        "MSFT": "MSFT", "KS11": "^KS11", "005930": "005930.KS", "000660": "000660.KS", "GOLD": "GC=F", "BTC": "BTC-USD"}
+
+
+def long_weekly():
+    """시나리오 탭 '장기 시야'용: 지수·대표 종목 주봉 전체 기간 → data/long/{이름}.json"""
+    import yfinance as yf
+    for k, t in LONG.items():
+        try:
+            d = yf.download(t, period="max", interval="1wk", auto_adjust=True, progress=False).dropna(subset=["Close"])
+            if hasattr(d.columns, "levels"):
+                d.columns = d.columns.get_level_values(0)
+            if len(d) < 60:
+                continue
+            r2 = lambda s: [round(float(x), 4) for x in s]  # noqa: E731
+            save(f"long/{k}.json", {"code": k, "src": t, "d": [x.strftime("%Y-%m-%d") for x in d.index], "o": r2(d["Open"]), "h": r2(d["High"]),
+                                    "l": r2(d["Low"]), "c": r2(d["Close"])})
+            print("장기 주봉", k, len(d))
+        except Exception as e:  # noqa: BLE001
+            print("장기 주봉 실패", k, e)
+
+
 if __name__ == "__main__":
+    try:
+        long_weekly()
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     try:
         main()
     except Exception:  # noqa: BLE001
