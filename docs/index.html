@@ -3060,11 +3060,21 @@ async function machScen(){
   let cyc=null;if(mcC()==='BTC_USDT'){const rec=W.filter(b=>b.time>Date.now()/1000-3*365*86400);let at=rec[0];rec.forEach(b=>{if(b.high>at.high)at=b});const aft=D.filter(b=>b.time>=at.time);let lw=aft[0];aft.forEach(b=>{if(b.low<lw.low)lw=b});
     const fd=t=>new Date(t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric',day:'numeric'});
     cyc={ath:at.high,athD:fd(at.time),low:lw.low,dd:(lw.low/at.high-1)*100,days:Math.round((Date.now()/1000-at.time)/86400),z1:at.high*(1-0.73),z2:at.high*(1-0.65),w1:fd(at.time+363*86400),w2:fd(at.time+410*86400)}}
-  const piv=[];const Wc=W.slice(0,-1);for(let i=4;i<Wc.length-4;i++){const w=Wc.slice(i-4,i+5);if(Wc[i].high===Math.max(...w.map(b=>b.high)))piv.push({p:Wc[i].high,t:Wc[i].time,k:'주봉 고점'});if(Wc[i].low===Math.min(...w.map(b=>b.low)))piv.push({p:Wc[i].low,t:Wc[i].time,k:'주봉 저점'})}
+  const Wc=W.slice(0,-1);
+  // 장기 시야: 최근 고점과 그 전 3년 안 최저점 사이 피보(로그·일반) + 사이클 하락폭 + 주봉 고저점 → 3% 안에서 겹치는 곳
+  let lv=null;try{const Wk=W.slice(0,-1);let ai=0;Wk.forEach((b,i)=>{if(b.high>Wk[ai].high)ai=i});const pre=Wk.filter(b=>b.time<Wk[ai].time&&b.time>Wk[ai].time-3*365*86400);
+    if(pre.length>=52){let lo0=pre[0];pre.forEach(b=>{if(b.low<lo0.low)lo0=b});const A=Wk[ai].high,Bl=lo0.low,lr=Math.log(A/Bl),C=[];
+      [0.382,0.5,0.618].forEach(r=>C.push({p:Math.exp(Math.log(A)-lr*r),n:'로그 피보 '+r}));[0.618,0.75,0.786].forEach(r=>C.push({p:A-(A-Bl)*r,n:'피보 '+r}));
+      if(cyc){C.push({p:cyc.z2,n:'사이클 −65%'},{p:cyc.z1*1.0+0,n:'사이클 −73%'})}
+      const fd=t=>new Date(t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'});
+      for(let i=4;i<Wk.length-4;i++){const w=Wk.slice(i-4,i+5);if(Wk[i].low===Math.min(...w.map(b=>b.low))&&Wk[i].low<A*0.7)C.push({p:Wk[i].low,n:'주봉 저점 '+fd(Wk[i].time)})}
+      C.sort((x,y)=>x.p-y.p);const G=[];for(const c of C){const g=G[G.length-1];if(g&&c.p/g.lo-1<=0.03){g.it.push(c);g.hi=c.p}else G.push({lo:c.p,hi:c.p,it:[c]})}
+      lv={A,Bl,At:fd(Wk[ai].time),Bt:fd(lo0.time),G:G.filter(g=>new Set(g.it.map(x=>x.n.split(' ')[0])).size>=2).sort((x,y)=>y.it.length-x.it.length).slice(0,6).sort((x,y)=>y.lo-x.lo)}}}catch(e){}
+  const piv=[];for(let i=4;i<Wc.length-4;i++){const w=Wc.slice(i-4,i+5);if(Wc[i].high===Math.max(...w.map(b=>b.high)))piv.push({p:Wc[i].high,t:Wc[i].time,k:'주봉 고점'});if(Wc[i].low===Math.min(...w.map(b=>b.low)))piv.push({p:Wc[i].low,t:Wc[i].time,k:'주봉 저점'})}
   const stp=(()=>{const r=last*0.1,e=Math.pow(10,Math.floor(Math.log10(r))),m=r/e;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*e})();
   const big=piv.filter(x=>Math.abs(x.p/last-1)<0.3);for(let v=Math.ceil(last*0.75/stp)*stp;v<=last*1.3;v+=stp)big.push({p:v,k:'둥근 숫자'});
   const bigDn=big.filter(x=>x.p<last).sort((a,b)=>b.p-a.p).slice(0,4),bigUp=big.filter(x=>x.p>last).sort((a,b)=>a.p-b.p).slice(0,4);
-  return{c:mcC(),name,dd,t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,bigDn,bigUp,cyc,H4:DB,barSec:H4?14400:86400,barLbl:H4?'4시간봉':'일봉',low5,mv4}}
+  return{c:mcC(),name,dd,t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,bigDn,bigUp,cyc,lv,H4:DB,barSec:H4?14400:86400,barLbl:H4?'4시간봉':'일봉',low5,mv4}}
 function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*1000).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'});
   const fr=(n,x)=>x?`<div class="stat"><small>${n}</small><b class="${x.d==='상승'?'ok':x.d==='하락'?'bad':'warn'}">${x.d}</b><span class="mut" style="font-size:12px;display:block">녹색선 ${f(x.safe)} ${M.last>=x.safe?'위':'아래'} · 칼만 ${x.kg?'초록':'빨강'}</span></div>`:'';
   return`<div class="mut" style="font-size:13px;margin-bottom:4px"><b>${esc(M.name)}</b>${M.dd?' · 일봉 기준(장중 자료 없음)':''}</div><div class="kline"><small>큰 틀</small><b>${f(M.box.lo)} ~ ${f(M.box.hi)} 박스</b><span class="mut">최근 30일 최저점(${dt(M.box.tlo)}) → 그 뒤 최고점(${dt(M.box.thi)})</span></div>
@@ -3077,6 +3087,7 @@ function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*
    <span style="width:100%">지난 고점→바닥: 2013 −86.9%(410일, 공개 기록) · 2017 −84.1%(363일) · 2021 −77.3%(376일) → 하락폭이 사이클마다 줄어드는 추세를 이으면 이번엔 <b>−65~−73%</b> → <b>${Math.round(M.cyc.z1).toLocaleString()} ~ ${Math.round(M.cyc.z2).toLocaleString()}</b> (장기 매집 구간 후보)</span>
    <span style="width:100%">바닥까지 걸린 날: 363~410일 → 이번 사이클이면 ${M.cyc.w1} ~ ${M.cyc.w2}. 지금은 ${M.cyc.days>410?'그 창을 지났어요':M.cyc.days>=363?'그 창 안이에요':'그 창 전이에요'}.</span>
    <span class="mut" style="width:100%">강사의 36~44K(장기 매집)·44K(최종 목표)와 같은 범위예요. 다만 사이클이 3번뿐이라 통계로 검증할 수는 없어요 — 큰 그림의 '틀'로만 쓰세요.</span></div>`:''}
+  ${M.lv&&M.lv.G.length?`<div class="kline"><small style="width:118px">장기 시야 (주봉)</small><span style="width:100%">최근 고점 ${Math.round(M.lv.A).toLocaleString()}(${M.lv.At})과 그 전 3년 최저 ${Math.round(M.lv.Bl).toLocaleString()}(${M.lv.Bt})로 그은 장기 선들이 <b>여러 방법에서 겹치는 곳</b>:</span>${M.lv.G.map(g=>`<span style="width:100%"><b>${Math.round(g.lo).toLocaleString()}${g.hi>g.lo*1.005?' ~ '+Math.round(g.hi).toLocaleString():''}</b> <span class="mut">${g.it.map(x=>esc(x.n)+' '+Math.round(x.p).toLocaleString()).join(' · ')}</span></span>`).join('')}<span class="mut" style="width:100%">몇 년 차트를 쭉 보면 보이는 선을 기계로 모은 거예요. 서로 다른 방법이 같은 값에 모이면 강사가 1년 전에 본 '큰 목표' 같은 자리일 수 있어요(검증은 사이클 수가 적어 어려움).</span></div>`:''}
   <div class="kline"><small>우위 (기계)</small><b>5 : 5 — 방향 판단 없음</b><span class="mut" style="width:100%">강사의 '롱 우위 6:4' 같은 숫자를 기계도 써 보려고 프레임 정렬·박스 안 위치를 넣어 과거 651일로 시험했어요. 앞 절반으로 배우고 뒤 절반에 맞혀 보니 거리만 쓸 때와 차이가 없었어요(로그손실 0.480 vs 0.480). 근거 없는 숫자는 안 써요.</span></div>
   <div class="kline"><small>큰 자리 후보</small><span style="width:100%">아래: ${M.bigDn.map(x=>`<b>${Math.round(x.p).toLocaleString()}</b> <span class="mut">${x.k}${x.t?' '+new Date(x.t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'}):''}</span>`).join(' · ')||'–'}</span><span style="width:100%">위: ${M.bigUp.map(x=>`<b>${Math.round(x.p).toLocaleString()}</b> <span class="mut">${x.k}${x.t?' '+new Date(x.t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'}):''}</span>`).join(' · ')||'–'}</span><span class="mut" style="width:100%">강사의 44K처럼 몇 달~몇 년 기억되는 자리 후보예요(주봉 고저점 · 둥근 숫자). 어느 걸 고를지는 아직 못 정하고, 이런 자리가 더 잘 막힌다는 근거도 아직 없어요.</span></div>
   ${machPlanHTML(M)}`}
