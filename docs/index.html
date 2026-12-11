@@ -1375,6 +1375,11 @@ class Overlay{
           if(x0==null||x1==null||y==null)continue;
           ctx.strokeStyle=it.c;ctx.lineWidth=it.w||1;ctx.setLineDash(it.dash||[]);ctx.beginPath();ctx.moveTo(x0,y+.5);ctx.lineTo(x1,y+.5);ctx.stroke();ctx.setLineDash([]);
           if(it.label){if(it.lpos==='left')lab(it.label,Math.max(x0,0)+6,y-7,it.c,'left');else lab(it.label,Math.min(x1,ms.width)-6,y-7,it.c)}
+        }else if(it.k==='path'){   // 미래까지 이어지는 경로: 마지막 봉 뒤는 봉 간격으로 어림
+          const B=S.bars;if(!B||B.length<2)continue;const lt=B[B.length-1].time,bs=B[B.length-1].time-B[B.length-2].time,xl=X(lt),sp=ts.options().barSpacing;if(xl==null)continue;
+          const XF=t=>t<=lt?X(t):xl+(t-lt)/bs*sp;const P=it.pts.map(([t,p])=>[XF(t),Y(p)]).filter(q=>q[0]!=null&&q[1]!=null);if(P.length<2)continue;
+          ctx.strokeStyle=it.c;ctx.lineWidth=it.w||1.5;ctx.setLineDash(it.dash||[]);ctx.beginPath();P.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke();ctx.setLineDash([]);
+          const e=P[P.length-1];ctx.fillStyle=it.c;ctx.beginPath();ctx.arc(e[0],e[1],3,0,7);ctx.fill();if(it.label)lab(it.label,e[0]+6,e[1]-8,it.c,'left');
         }else if(it.k==='line'){
           const x0=X(it.t0),x1=X(it.t1),y0=Y(it.p0),y1=Y(it.p1);
           if(x0==null||x1==null||y0==null||y1==null||x1===x0)continue;
@@ -2939,7 +2944,7 @@ new ResizeObserver(()=>{if(page==='bot')renderBot()}).observe($('#bpEq'));
   $('#izGo').onclick=()=>{store.set('inst',{url:$('#izUrl').value.trim()||instCfg().url,key:$('#izKey').value.trim()});loadInst()};
   renderInst();setTimeout(loadInst,1500);setInterval(()=>{if(!document.hidden)loadInst()},120000)})();
 /* ===== 시나리오 탭 ===== */
-var SC={bars:null,t0:0,err:'',bot:[]};var scenItems=[];
+var MC=null;var SC={bars:null,t0:0,err:'',bot:[]};var scenItems=[];
 function scLbl(z){return z.hi-z.lo>z.lo*.007?Math.round(z.lo).toLocaleString()+' ~ '+Math.round(z.hi).toLocaleString():(Math.round((z.lo+z.hi)/200)*100).toLocaleString()+' 부근'}
 function scNum(s){return +String(s).replace(/,/g,'')}
 function scRange(txt){   // "51K 초반 ~ 52K" "44K" "40K 부근" "46~47K" "64,500"
@@ -3106,7 +3111,7 @@ function machPlanHTML(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString(
   <div class="vnote">가능성 등급은 프레임 정렬(주·날·4H·1H 방향)과 강사 원칙("하락장의 반등은 숏 자리가 만들어지는 과정", "박스 끝에서만")으로 정한 규칙이에요. 강사 시나리오와 맞대어 채점하기 전까지는 참고용이에요.</div>`}
 
 async function renderMach(){const box=$('#mcBox');if(!box)return;box.innerHTML='<div class="mut">계산 중…</div>';
-  try{const M=await machScen();box.innerHTML=machHTML(M);const H=store.get('machLog',[]);if(!H.length||M.t-H[H.length-1].t>6*3600){const PL=machPlan(M);H.push({t:M.t,last:M.last,box:M.box,where:M.where,D:M.Dd.d,H4:M.D4.d,score:PL.score,R1:PL.R1,S1:PL.S1,P:PL.P.map(q=>({id:q.id,rank:q.rank,path:q.path.map(Math.round)}))});store.set('machLog',H.slice(-200))}}
+  try{const M=await machScen();MC=M;box.innerHTML=machHTML(M);const H=store.get('machLog',[]);if(!H.length||M.t-H[H.length-1].t>6*3600){const PL=machPlan(M);H.push({t:M.t,last:M.last,box:M.box,where:M.where,D:M.Dd.d,H4:M.D4.d,score:PL.score,R1:PL.R1,S1:PL.S1,P:PL.P.map(q=>({id:q.id,rank:q.rank,path:q.path.map(Math.round)}))});store.set('machLog',H.slice(-200))}}
   catch(e){box.innerHTML=`<div class="bad">계산 못 했어요: ${esc(e.message||e)}</div>`}}
 
 async function renderScen(){const box=$('#scNow');if(!box)return;renderMach();await scLoadBot();const L=scAll();
@@ -3121,7 +3126,11 @@ async function renderScen(){const box=$('#scNow');if(!box)return;renderMach();aw
   $('#scStats').innerHTML=[['시나리오',`${L.length}개 · 자리 ${tot}개`],['도착한 자리',`${arr}/${tot}`],['도착 뒤 반응',arr?`성공 ${ok} · 실패 ${bad} · 나머지 ${arr-ok-bad}`:'아직 없음'],['먼저 닿은 자리의 반응',firstN?`${firstOk}/${firstN} 성공`:'아직 없음']].map(([k,v])=>`<div class="stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
   $('#scList').innerHTML=rows.join('')||'<div class="mut">지난 시나리오가 쌓이면 여기에 결과가 붙어요.</div>';
   buildScen();paintOverlay()}
-function buildScen(){scenItems=[];if(!S.bars||!S.bars.length||S.contract!=='BTC_USDT'||!store.get('scenShow',false))return;const L=scAll();if(!L.length)return;const x=L[L.length-1];
+function buildScen(){scenItems=[];if(!S.bars||!S.bars.length||S.contract!=='BTC_USDT'||!store.get('scenShow',false))return;
+  if(MC&&store.get('machShow',true)){try{const PL=machPlan(MC),mv=MC.mv4||0.01,col={높음:'#f0b429',중간:'#e7eaf0',낮음:'#6b7280'};
+    for(const q of PL.P){let t=MC.t,pts=[[S.bars[S.bars.length-1].time,q.path[0]]];for(let k=1;k<q.path.length;k++){const d=Math.abs(Math.log(q.path[k]/q.path[k-1]));t+=Math.max(2,Math.round(d/mv*0.8))*14400;pts.push([t,q.path[k]])}
+      scenItems.push({k:'path',pts,c:col[q.rank],w:q.rank==='높음'?2.4:1.2,dash:q.rank==='높음'?[]:[6,4],label:`기계 ${q.id}`})}
+    scenItems.push({k:'box',t0:floorBar(MC.box.tlo),t1:null,top:MC.box.hi,bot:MC.box.lo,fill:'rgba(240,180,41,.03)',stroke:'#f0b429',dash:[3,4],label:'기계 큰 틀 박스',lc:'#f0b429'})}catch(e){}}const L=scAll();if(!L.length)return;const x=L[L.length-1];
   for(const z of scZones(x.sc)){const Lg=z.side==='롱',col=Lg?'#2fbf71':'#ff6b6b';scenItems.push({k:'box',t0:floorBar(Math.floor(x.t)),t1:null,top:z.hi,bot:z.lo,fill:Lg?'rgba(47,191,113,.08)':'rgba(255,107,107,.08)',stroke:col,dash:[2,4],label:`[시나리오 ${z.n}] ${z.side||''} ${fmtP(z.lo)}~${fmtP(z.hi)}`,lc:col})}}
 $('#scPrev').addEventListener('click',()=>{const sc=scParse($('#scRaw').value),Z=scZones(sc);
   $('#scPreview').innerHTML=Z.length?`<div class="mut" style="font-size:12.5px">읽은 결과 — 큰 틀: ${sc.box?Math.round(sc.box.lo/1000)+'~'+Math.round(sc.box.hi/1000)+'K':'없음'} · 지금: ${sc.now?esc(sc.now.txt)+' '+(sc.now.side||'')+' '+(sc.now.odds||[]).join(':'):'없음'}</div>`+Z.map(z=>`<div class="kline"><small>${esc(z.n)}</small><b style="color:${z.side==='롱'?'#2fbf71':'#ff6b6b'}">${esc(z.side||'방향?')} ${Math.round(z.lo).toLocaleString()} ~ ${Math.round(z.hi).toLocaleString()}</b><span class="mut">${esc(z.txt)}</span></div>`).join(''):'<div class="bad">자리를 못 읽었어요. "시나리오 A", "- 자리: 51K ~ 52K", "- 1차: 44K → 롱" 같은 줄이 있어야 해요.</div>'});
@@ -3130,7 +3139,8 @@ $('#scSave').addEventListener('click',()=>{const raw=$('#scRaw').value.trim();if
   $('#scRaw').value='';$('#scPreview').innerHTML='';$('#scAddBox').open=false;toast('시나리오를 저장했어요');renderScen()});
 $('#scReload').addEventListener('click',()=>{SC.bars=null;renderScen()});
 $('#mcRun').addEventListener('click',renderMach);
-$('#scChart').addEventListener('click',()=>{store.set('scenShow',true);setMarket('coin');setContract('BTC_USDT');showPage('terminal');const b=$('#ivs button[data-iv="1h"]');if(b)b.click();setTimeout(()=>{buildScen();paintOverlay()},1500)});
+$('#scChart').addEventListener('click',()=>{store.set('scenShow',true);setMarket('coin');setContract('BTC_USDT');showPage('terminal');const b=$('#ivs button[data-iv="4h"]');if(b)b.click();
+  setTimeout(()=>{if(chart){const T=chart.timeScale();T.applyOptions({rightOffset:45});T.setVisibleLogicalRange({from:(S.bars.length||200)-120,to:(S.bars.length||200)+45})}buildScen();paintOverlay()},1800)});
 document.addEventListener('click',e=>{const d=e.target.closest('[data-scdel]');if(d){if(!confirm('이 시나리오를 지울까요?'))return;store.set('scen',store.get('scen',[]).filter(x=>x.id!==d.dataset.scdel));renderScen()}});
 document.addEventListener('change',e=>{const c=e.target.closest('[data-scinv]');if(c){const M=store.get('scenMan',{});M[c.dataset.scinv]={...(M[c.dataset.scinv]||{}),inv:c.checked};store.set('scenMan',M)}});
 
