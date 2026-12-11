@@ -455,7 +455,8 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
     <h2 style="margin:0 0 6px">기계가 아직 못 쓰는 칸</h2>
     <div class="vnote">강사 양식(큰 틀 · A/B 자리 · 근거 · 무효화 · 지금 우위) 중 기계가 아직 못 쓰는 칸이에요. 판단 재현 시험을 통과하면 위 기계 시나리오에 켜요.<br>
     · 큰 방향(주봉 로그 연장선 + 주봉 마감 무효화): 강사 선을 평균 1.6% 오차로 재현 — 44K 목표 이후 새 선은 아직<br>
-    · 자리 고르기: 다른 기간 시험에서 무작위와 거의 같아 <b>아직 안 보여 줌</b> → 강사 차트 사진에서 선 정답지를 만드는 중<br>
+    · 자리 고르기: 위 그림의 자리는 단순 규칙(겹친 선 · 박스 끝 · 최근 저점)이에요. 강사가 고를 자리를 재현하는 건 다른 기간 시험에서 무작위와 비슷해서 아직 아님 → 강사 차트 사진으로 선 정답지를 만드는 중<br>
+    · 우위 숫자(6:4)·확신 → 비중: 아직 안 씀<br>
     · 자리 도착 뒤 확인(1H 신호·꼬리): 시험 전</div>
   </div>
  </div>
@@ -3039,7 +3040,9 @@ async function machScen(){
   if(Wd)L.push({n:'주봉 녹색선(SAFE)',p:Wd.safe});
   const LL=L.filter(x=>isFinite(x.p)).map(x=>({...x,d:(x.p/last-1)*100})).sort((a,b)=>b.p-a.p);
   const ov=[];for(let a=0;a<LL.length;a++)for(let b=a+1;b<LL.length;b++)if(Math.abs(LL[a].p/LL[b].p-1)<=0.015&&LL[a].n.slice(0,2)!==LL[b].n.slice(0,2))ov.push([LL[a],LL[b]]);
-  return{t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov}}
+  const low5=Math.min(...H1.slice(-120).map(b=>b.low));
+  const r4=H4.slice(-180).map((b,i,a)=>i?Math.abs(Math.log(b.close/a[i-1].close)):0).slice(1).sort((x,y)=>x-y),mv4=r4[Math.floor(r4.length/2)]||0.01;
+  return{t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,H4,low5,mv4}}
 function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*1000).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'});
   const fr=(n,x)=>x?`<div class="stat"><small>${n}</small><b class="${x.d==='상승'?'ok':x.d==='하락'?'bad':'warn'}">${x.d}</b><span class="mut" style="font-size:12px;display:block">녹색선 ${f(x.safe)} ${M.last>=x.safe?'위':'아래'} · 칼만 ${x.kg?'초록':'빨강'}</span></div>`:'';
   return`<div class="kline"><small>큰 틀</small><b>${f(M.box.lo)} ~ ${f(M.box.hi)} 박스</b><span class="mut">최근 30일 최저점(${dt(M.box.tlo)}) → 그 뒤 최고점(${dt(M.box.thi)})</span></div>
@@ -3048,9 +3051,62 @@ function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*
   <div class="stats" style="margin-top:6px">${fr('주봉',M.Wd)}${fr('날봉',M.Dd)}${fr('4시간봉',M.D4)}${fr('1시간봉',M.D1)}</div>
   <div style="margin-top:8px;font-size:13px"><b>근거 선 (위에서 아래로)</b>${M.LL.map(x=>`<div class="f13"><span style="display:inline-block;width:150px">${esc(x.n)}</span><b>${f(x.p)}</b> <span class="mut">${x.d>=0?'+':''}${x.d.toFixed(1)}%</span></div>`).join('')}</div>
   ${M.ov.length?`<div class="vnote"><b>겹치는 선</b> (1.5% 안, 다른 프레임끼리): ${M.ov.map(([a,b])=>`${esc(a.n)} ${f(a.p)} + ${esc(b.n)} ${f(b.p)}`).join(' · ')}</div>`:''}
-  <div class="vnote">무효화·우위 숫자(6:4)·A/B 자리 고르기는 아직 기계가 안 써요. 자리 고르기는 다른 기간 시험에서 무작위와 비슷해서 시험 통과 전까지 비워 둬요.</div>`}
+  ${machPlanHTML(M)}`}
+/* 기계 시나리오 그림: 큰 틀 박스 + 겹침 저항/지지 → 경로 여러 개 (미검증) */
+function machPlan(M){
+  const lo=M.box.lo,hi=M.box.hi,last=M.last,H=hi-lo,LL=M.LL;
+  const ab=LL.filter(x=>x.p>last*1.003).sort((a,b)=>a.p-b.p),be=LL.filter(x=>x.p<last*0.997).sort((a,b)=>b.p-a.p);
+  // 위 저항: 겹친 선이 있으면 그 묶음, 없으면 박스 상단
+  const ovUp=M.ov.filter(([a,b])=>Math.min(a.p,b.p)>last).sort((x,y)=>Math.min(...x.map(q=>q.p))-Math.min(...y.map(q=>q.p)))[0];
+  let R1=ovUp?{lo:Math.min(ovUp[0].p,ovUp[1].p),hi:Math.max(ovUp[0].p,ovUp[1].p),why:ovUp.map(q=>q.n).join(' + ')}:{lo:hi*0.995,hi:hi*1.005,why:'박스 상단'};
+  if(R1.lo>hi*1.06)R1={lo:hi*0.995,hi:hi*1.005,why:'박스 상단'};
+  const nextUp=ab.find(x=>x.p>R1.hi*1.01);const R2=nextUp?{p:nextUp.p,why:nextUp.n}:{p:hi+H,why:'박스 높이만큼 위(측정 이동)'};
+  // 아래 지지: 최근 5일 저점(박스 안), 박스 하단, 박스 이탈 목표
+  const S1=M.low5&&M.low5<last*0.99&&M.low5>lo*1.02?{p:M.low5,why:'최근 5일 저점'}:(be[0]&&be[0].p>lo*1.02?{p:be[0].p,why:be[0].n}:null);
+  const S2={p:lo,why:'박스 하단(최근 30일 최저점)'},S3={p:lo-H*0.5,why:'박스 높이 절반만큼 아래'};
+  // 정렬 점수: 주3 · 날2 · 4H1 · 1H0.5 (상승 +, 하락 −)
+  const sc=(x,w)=>x?(x.d==='상승'?w:x.d==='하락'?-w:0):0,score=sc(M.Wd,3)+sc(M.Dd,2)+sc(M.D4,1)+sc(M.D1,0.5);
+  const bear=score<=-2,bull=score>=2;
+  const mid=(R1.lo+R1.hi)/2,s1=S1?S1.p:null;
+  const P=[];
+  P.push({id:'A',name:'반등 → 위 저항에서 막힘 → 하락',path:[last,...(s1&&bear?[]:[]),mid,s1||(lo+H*0.25),lo],
+    trig:`${Math.round(R1.lo).toLocaleString()}~${Math.round(R1.hi).toLocaleString()}(${R1.why})까지 반등 뒤 윗꼬리·하방 마감`,act:'위 저항에서 숏, 박스 하단 쪽 익절',inv:`위 저항 위 날봉 마감`,rank:bear?'높음':bull?'낮음':'중간'});
+  P.push({id:'B',name:'아래 먼저 → 지지에서 반등',path:[last,s1||(lo+H*0.25),last+(mid-last)*0.6],
+    trig:`${s1?Math.round(s1).toLocaleString()+'('+S1.why+')':'박스 아래쪽'}까지 밀린 뒤 1H 반등 신호`,act:'지지에서 짧게 롱(큰 방향 반대면 단타·½)',inv:`${s1?Math.round(s1*0.99).toLocaleString():Math.round(lo).toLocaleString()} 아래 마감`,rank:bear?'중간':'높음'});
+  P.push({id:'C',name:'박스 하단까지 → 하단에서 반등',path:[last,lo*1.005,lo+H*0.35],
+    trig:`${Math.round(lo).toLocaleString()}(${S2.why}) 재시험`,act:'박스 하단 롱(끝에서만)',inv:`${Math.round(lo*0.985).toLocaleString()} 아래 날봉 마감`,rank:'중간'});
+  P.push({id:'D',name:'위 저항 돌파(무효화) → 다음 저항',path:[last,mid,R1.hi*1.01,R2.p],
+    trig:`위 저항 위 날봉 마감`,act:'숏 시나리오 접기, 눌림 롱',inv:`다시 ${Math.round(R1.lo).toLocaleString()} 아래 마감`,rank:bull?'중간':'낮음',to:R2});
+  P.push({id:'E',name:'박스 하단 이탈 → 아래로 열림',path:[last,lo,lo*0.995+H*0.08,S3.p],
+    trig:`${Math.round(lo).toLocaleString()} 아래 날봉 마감`,act:'박스 롱 접기, 되돌림 숏',inv:`다시 박스 안 마감`,rank:bear?'중간':'낮음',to:S3});
+  const ord={높음:0,중간:1,낮음:2};P.sort((a,b)=>ord[a.rank]-ord[b.rank]);
+  return{P,R1,R2,S1,S2,S3,score,bear,bull}}
+function machDraw(M,PL){const B=M.H4.slice(-90),W=Math.max(360,($('#mcBox').clientWidth||800)-6),Hh=330,padL=8,padR=64,fut=Math.round(B.length*0.75);
+  const allP=B.flatMap(b=>[b.high,b.low]).concat(PL.P.flatMap(p=>p.path),[PL.R1.hi,PL.S3.p,M.box.hi,M.box.lo]);
+  let mn=Math.min(...allP),mx=Math.max(...allP);const sp=mx-mn;mn-=sp*.03;mx+=sp*.03;
+  const n=B.length+fut,X=i=>padL+i*(W-padL-padR)/n,Y=v=>8+(mx-v)/(mx-mn)*(Hh-26),cw=Math.max(1,(W-padL-padR)/n*0.6);
+  let s=`<svg width="100%" viewBox="0 0 ${W} ${Hh}" style="display:block;background:#0e1014;border-radius:8px">`;
+  s+=`<rect x="${X(0)}" y="${Y(M.box.hi)}" width="${X(n)-X(0)}" height="${Y(M.box.lo)-Y(M.box.hi)}" fill="rgba(240,180,41,.05)" stroke="#f0b429" stroke-dasharray="3 4" stroke-width=".8"/>`;
+  s+=`<rect x="${X(0)}" y="${Y(PL.R1.hi)}" width="${X(n)-X(0)}" height="${Math.max(3,Y(PL.R1.lo)-Y(PL.R1.hi))}" fill="rgba(255,107,107,.16)"/><text x="${W-padR+4}" y="${Y((PL.R1.lo+PL.R1.hi)/2)+4}" font-size="10.5" fill="#ff6b6b">${(PL.R1.lo/1000).toFixed(1)}K</text>`;
+  if(PL.S1)s+=`<line x1="${X(0)}" x2="${X(n)}" y1="${Y(PL.S1.p)}" y2="${Y(PL.S1.p)}" stroke="#2fbf71" stroke-dasharray="4 3"/><text x="${W-padR+4}" y="${Y(PL.S1.p)+4}" font-size="10.5" fill="#2fbf71">${(PL.S1.p/1000).toFixed(1)}K</text>`;
+  [[M.box.hi,'박스 위'],[M.box.lo,'박스 아래']].forEach(([v,t])=>s+=`<text x="${W-padR+4}" y="${Y(v)+4}" font-size="10.5" fill="#f0b429">${(v/1000).toFixed(1)}K</text>`);
+  B.forEach((b,i)=>{const up=b.close>=b.open,c=up?'#26a69a':'#ef5350',x=X(i);s+=`<line x1="${x}" x2="${x}" y1="${Y(b.high)}" y2="${Y(b.low)}" stroke="${c}"/><rect x="${x-cw/2}" y="${Y(Math.max(b.open,b.close))}" width="${cw}" height="${Math.max(1,Math.abs(Y(b.open)-Y(b.close)))}" fill="${c}"/>`});
+  // 경로: 각 다리의 길이(봉 수)는 최근 4H 평균 움직임으로 어림
+  const mv=M.mv4||0.01;const col={높음:'#f0b429',중간:'#e7eaf0',낮음:'#6b7280'},wd={높음:2.6,중간:1.4,낮음:1.1};
+  PL.P.slice().reverse().forEach(p=>{let i=B.length-1,pts=[[X(i),Y(p.path[0])]];for(let k=1;k<p.path.length;k++){const d=Math.abs(Math.log(p.path[k]/p.path[k-1]));i+=Math.max(2,Math.round(d/mv*0.8));pts.push([X(Math.min(i,n-1)),Y(p.path[k])])}
+    const c=col[p.rank];s+=`<polyline fill="none" stroke="${c}" stroke-width="${wd[p.rank]}" ${p.rank==='높음'?'':'stroke-dasharray="6 4"'} points="${pts.map(q=>q.map(v=>v.toFixed(1)).join(',')).join(' ')}"/>`;
+    const e=pts[pts.length-1];s+=`<circle cx="${e[0]}" cy="${e[1]}" r="3" fill="${c}"/><text x="${Math.min(e[0]+5,W-padR-14)}" y="${e[1]+4}" font-size="11.5" font-weight="700" fill="${c}">${p.id}</text>`});
+  s+=`<line x1="${X(B.length-1)}" x2="${X(B.length-1)}" y1="6" y2="${Hh-18}" stroke="#3a4252" stroke-dasharray="2 3"/><text x="${X(B.length-1)+4}" y="${Hh-6}" font-size="10.5" fill="#8b94a5">지금 · 4시간봉</text>`;
+  return s+'</svg>'}
+function machPlanHTML(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString();
+  return`<div class="row sb" style="margin:10px 0 4px"><b style="font-size:14.5px">시나리오 그림 <span class="tr wait">기계 초안 · 미검증</span></b><span class="mut" style="font-size:12px">정렬 점수 ${PL.score>0?'+':''}${PL.score} (주3·날2·4H1·1H0.5, 상승+ 하락−) → ${PL.bear?'하락 정렬':PL.bull?'상승 정렬':'엇갈림'}</span></div>
+  ${machDraw(M,PL)}
+  <div class="mut" style="font-size:12px;margin:4px 0 6px">굵은 노란선 = 가능성 높음 · 흰 점선 = 중간 · 회색 점선 = 낮음 · 빨간 띠 = 위 저항(겹친 선) · 초록 점선 = 아래 첫 지지 · 노란 점선 상자 = 큰 틀 박스. 경로 길이(시간)는 최근 4시간봉 평균 움직임으로 어림한 것이에요.</div>
+  ${PL.P.map(p=>`<div class="kline ${p.rank==='높음'?'warn':''}"><small>${p.id} · ${p.rank}</small><b>${esc(p.name)}</b><span style="width:100%">조건: ${esc(p.trig)}</span><span style="width:100%">대응: ${esc(p.act)} · 무효화: ${esc(p.inv)}${p.to?` · 다음 목표 ${f(p.to.p)} (${esc(p.to.why)})`:''}</span></div>`).join('')}
+  <div class="vnote">가능성 등급은 프레임 정렬(주·날·4H·1H 방향)과 강사 원칙("하락장의 반등은 숏 자리가 만들어지는 과정", "박스 끝에서만")으로 정한 규칙이에요. 강사 시나리오와 맞대어 채점하기 전까지는 참고용이에요.</div>`}
+
 async function renderMach(){const box=$('#mcBox');if(!box)return;box.innerHTML='<div class="mut">계산 중…</div>';
-  try{const M=await machScen();box.innerHTML=machHTML(M);const H=store.get('machLog',[]);if(!H.length||M.t-H[H.length-1].t>6*3600){H.push({t:M.t,last:M.last,box:M.box,where:M.where,D:M.Dd.d,H4:M.D4.d});store.set('machLog',H.slice(-200))}}
+  try{const M=await machScen();box.innerHTML=machHTML(M);const H=store.get('machLog',[]);if(!H.length||M.t-H[H.length-1].t>6*3600){const PL=machPlan(M);H.push({t:M.t,last:M.last,box:M.box,where:M.where,D:M.Dd.d,H4:M.D4.d,score:PL.score,R1:PL.R1,S1:PL.S1,P:PL.P.map(q=>({id:q.id,rank:q.rank,path:q.path.map(Math.round)}))});store.set('machLog',H.slice(-200))}}
   catch(e){box.innerHTML=`<div class="bad">계산 못 했어요: ${esc(e.message||e)}</div>`}}
 
 async function renderScen(){const box=$('#scNow');if(!box)return;renderMach();await scLoadBot();const L=scAll();
