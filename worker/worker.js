@@ -53,6 +53,12 @@ export default {
       const T = await getJ(env, 'trades', []);
       return new Response(JSON.stringify({ c: cfg.c, zones: Z, now, trades: T, seed: cfg.seed, risk: cfg.risk }), { headers: { ...cors, 'content-type': 'application/json; charset=utf-8' } });
     }
+    if (u.pathname === '/scen') {   // 사이트 시나리오 탭: 보관한 강사 글 (SITE_KEY 필요)
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'X-Key', 'access-control-allow-methods': 'GET, OPTIONS', 'cache-control': 'no-store' };
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+      if (!env.SITE_KEY || req.headers.get('X-Key') !== env.SITE_KEY) return new Response('no', { status: 403, headers: cors });
+      return new Response(JSON.stringify({ scen: await getJ(env, 'scen', []) }), { headers: { ...cors, 'content-type': 'application/json; charset=utf-8' } });
+    }
     return new Response('DR 강사 자리 봇', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   },
   async scheduled(ev, env, ctx) { ctx.waitUntil(cronRun(env)); },
@@ -222,6 +228,8 @@ async function onMessage(env, m) {
   const src = (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글';
   // 12/8 고침: 긴 글은 AI가 30초를 넘겨 Cloudflare가 뒤 작업을 말없이 끊었음(봇 먹통) → 먼저 받았다고 답하고, AI는 시간 제한
   await say(env, `📥 ${src} 받았어요 (${text.length}자). 자리 읽는 중…`);
+  // 시나리오 탭용: 강사 글 원문을 최근 30개까지 보관 (사이트 /scen, SITE_KEY 필요)
+  try { const SC = await getJ(env, 'scen', []); SC.push({ t: Math.floor(Date.now() / 1000), px, text: text.slice(0, 12000) }); await putJ(env, 'scen', SC.slice(-30)); } catch (e) { }
   let ai = null; try { ai = await aiZones(env, text, px); } catch (e) { ai = null; }
   const rule = parseZones(text, px);
   const useRule = !(ai && ai.zones.length);

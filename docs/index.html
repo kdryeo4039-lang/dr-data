@@ -211,6 +211,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
   <div class="logo">D<span>R</span></div>
   <button data-pg="terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15l3-4 3 2 4-5"/></svg>터미널</button>
   <button data-pg="bot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>자리·일지</button>
+  <button data-pg="scen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18l5-6 4 3 7-9"/><path d="M4 6h5M15 18h5" stroke-dasharray="2 2"/></svg>시나리오</button>
   <button data-pg="analysis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h6"/><circle cx="18" cy="16" r="3"/></svg>분석</button>
   <button data-pg="coin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 9-8 9-8-9z"/></svg>코인</button>
   <button data-pg="vault"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>무기고</button>
@@ -422,6 +423,36 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
   <div class="card">
     <h2 style="margin:0 0 6px">매매 기록</h2>
     <div class="scroll"><table><thead><tr><th>#</th><th>구분</th><th>방향</th><th>진입 / 손절 / 1차 / 2차</th><th>결과</th><th style="text-align:right">R</th><th style="text-align:right">USDT</th><th>자리</th></tr></thead><tbody id="bpRows"></tbody></table></div>
+  </div>
+ </div>
+</section>
+<!-- 시나리오: 강사 종합분석을 시나리오 카드로 + 시세로 자동 채점 -->
+<section class="page" id="pg-scen" hidden>
+ <div class="botpg">
+  <div class="card">
+    <div class="row sb"><h2 style="margin:0">시나리오</h2><span class="mut" id="scSum" style="font-size:13px"></span></div>
+    <p class="mut" style="font-size:13px;margin:6px 0 0">강사 종합분석을 <b>시나리오 카드</b>로 바꾸고, 그 뒤 시세(Gate BTC 1시간봉)로 어느 자리에 먼저 닿았는지·닿고 반응이 나왔는지를 자동으로 채점해요. 봇에 전달된 글은 자동으로 들어오고(봇 연결 필요), 아래 칸에 붙여 넣어도 돼요. 글은 이 브라우저에만 저장돼요.</p>
+    <details id="scAddBox" style="margin-top:8px"><summary style="font-size:13.5px;font-weight:600">글 붙여 넣기</summary>
+      <textarea id="scRaw" rows="9" style="width:100%;margin-top:8px;font-size:13px" placeholder="시나리오 A — 위로 반등할 때&#10;- 자리: 00K ~ 00K&#10;- 근거: …&#10;- 대응: 숏&#10;- 무효화: …&#10;&#10;시나리오 B — 아래로 밀릴 때&#10;- 1차: 00K → 롱&#10;…&#10;지금 00~00K&#10;- 롱 우위 6:4"></textarea>
+      <div class="row" style="gap:8px;margin-top:6px"><label class="mut" style="font-size:12.5px">글 시각 <input id="scTime" type="datetime-local"></label><button class="btn sm" id="scPrev">읽어 보기</button><button class="btn sm pri" id="scSave">저장</button></div>
+      <div id="scPreview" style="margin-top:8px"></div>
+    </details>
+  </div>
+  <div class="card" id="scNowCard">
+    <div class="row sb"><h2 style="margin:0">지금 시나리오</h2><div class="row" style="gap:6px"><button class="btn sm" id="scChart">차트에 그리기 →</button><button class="btn sm" id="scReload">다시 채점</button></div></div>
+    <div id="scNow" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <div class="row sb"><h2 style="margin:0">기록·채점</h2><span class="mut" style="font-size:12.5px">반응 = 자리 끝에서 +1.5% 먼저(성공) / 반대쪽 끝 −1% 먼저(실패), 48시간 안</span></div>
+    <div class="stats" id="scStats" style="margin-top:8px"></div>
+    <div id="scList" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <h2 style="margin:0 0 6px">기계 시나리오 <span class="tr wait">준비 중</span></h2>
+    <div class="vnote">강사와 같은 양식(큰 틀 · A/B 자리 · 근거 · 무효화 · 지금 우위)으로 기계가 직접 쓰는 칸이에요. 판단 재현 시험을 통과한 층만 여기에 켜요.<br>
+    · 큰 방향(주봉 로그 연장선 + 주봉 마감 무효화): 강사 선을 평균 1.6% 오차로 재현 — 화면 연결 전<br>
+    · 자리 고르기: 다른 기간 시험에서 무작위와 거의 같아 <b>아직 안 보여 줌</b> → 강사 차트 사진에서 선 정답지를 만드는 중<br>
+    · 자리 도착 뒤 확인(1H 신호·꼬리): 시험 전</div>
   </div>
  </div>
 </section>
@@ -931,6 +962,7 @@ function showPage(p){
   if(p==='analysis')runAnalysis();
   if(p==='vault')showVault(store.get('vt','journal'));
   if(p==='terminal'){$('#c_contract').value=S.contract;calc()}
+  if(p==='scen')setTimeout(()=>{try{renderScen()}catch(e){console.warn(e)}},0);
   if(p==='bot')setTimeout(()=>{try{renderBot();loadInst()}catch(e){console.warn(e)}},0);   // 새로고침 직후엔 봇 연결 코드가 아직 안 읽혀서 한 박자 뒤에
   window.scrollTo(0,0);
 }
@@ -1527,7 +1559,7 @@ function drawItems(d){
   return it;
 }
 let manualItems=[],autoItems=[],instItems=[];
-function paintOverlay(){if(ovl){buildInst();ovl.set(manualItems.concat(autoItems,instItems,S.dpLines||[]))}}
+function paintOverlay(){if(ovl){buildInst();try{buildScen()}catch(e){}ovl.set(manualItems.concat(autoItems,instItems,typeof scenItems!=='undefined'?scenItems:[],S.dpLines||[]))}}
 function drawLabel(d,lastT){
   if(d.type==='h')return'수평 '+fmtP(d.price);
   if(d.type==='t')return'빗각'+(d.ext&&lastT?' · 지금 '+fmtP(trendAt(d,lastT)):' '+fmtP(d.p1)+' → '+fmtP(d.p2));
@@ -2830,7 +2862,7 @@ async function reSub(){let J;try{J=await ddGet('subscribe.json',600e3)}catch(e){
 
 
 loadTypes().catch(()=>{});$$('.mk button').forEach(b=>b.classList.toggle('on',b.dataset.mk===S.market));$$('.grpRow').forEach(r=>r.hidden=S.market!=='stock');renderSess();loadEarnings().catch(()=>{});
-const sp=store.get('page','terminal');showPage(['terminal','bot','analysis','coin','vault','stock','estate'].includes(sp)?sp:'terminal');
+const sp=store.get('page','terminal');showPage(['terminal','bot','scen','analysis','coin','vault','stock','estate'].includes(sp)?sp:'terminal');
 
 /* ---------- 24시간 알림용: GitHub에서 이 파일을 화면 없이 띄워 판정을 뽑아감 ---------- */
 window.DR={reset(){for(const k in obCache)delete obCache[k];for(const k in TD)delete TD[k]},async scan(c,bt){
@@ -2901,6 +2933,109 @@ new ResizeObserver(()=>{if(page==='bot')renderBot()}).observe($('#bpEq'));
 (()=>{const c=instCfg();$('#izUrl').value=c.url;$('#izKey').value=c.key;
   $('#izGo').onclick=()=>{store.set('inst',{url:$('#izUrl').value.trim()||instCfg().url,key:$('#izKey').value.trim()});loadInst()};
   renderInst();setTimeout(loadInst,1500);setInterval(()=>{if(!document.hidden)loadInst()},120000)})();
+/* ===== 시나리오 탭 ===== */
+var SC={bars:null,t0:0,err:'',bot:[]};var scenItems=[];
+function scLbl(z){return z.hi-z.lo>z.lo*.007?Math.round(z.lo).toLocaleString()+' ~ '+Math.round(z.hi).toLocaleString():(Math.round((z.lo+z.hi)/200)*100).toLocaleString()+' 부근'}
+function scNum(s){return +String(s).replace(/,/g,'')}
+function scRange(txt){   // "51K 초반 ~ 52K" "44K" "40K 부근" "46~47K" "64,500"
+  let t=String(txt).normalize('NFKC').replace(/(\d+(?:\.\d+)?)\s*[~∼-]\s*(\d+(?:\.\d+)?)\s*[Kk]/g,'$1K~$2K');
+  const P=[];const re=/(\d{2,3}(?:\.\d+)?)\s*[Kk]\s*(초반|중반|후반|부근|근처|대)?|(\d{2,3},\d{3}(?:\.\d+)?|\d{5,6}(?:\.\d+)?)/g;let m;
+  while((m=re.exec(t))){if(m[1]){const v=+m[1]*1000,q=m[2]||'';P.push(q==='초반'?[v,v+400]:q==='중반'?[v+300,v+700]:q==='후반'?[v+600,v+1000]:q==='대'?[v,v+1000]:q==='부근'||q==='근처'?[v*0.994,v*1.006]:[v,v])}
+    else P.push([scNum(m[3]),scNum(m[3])])}
+  if(!P.length)return null;
+  let lo=Math.min(...P.map(p=>p[0])),hi=Math.max(...P.map(p=>p[1]));
+  if(lo===hi){lo*=0.997;hi*=1.003}
+  return{lo,hi}}
+function scSide(txt){const t=String(txt);return /숏|매도|short/i.test(t)?'숏':/롱|매수|long/i.test(t)?'롱':null}
+function scParse(raw){
+  const t=String(raw||'').normalize('NFKC').replace(/\r/g,'');
+  const sc={title:'',box:null,parts:[],now:null,lesson:''};
+  const tm=t.match(/「([^」]{2,80})」/);if(tm)sc.title=tm[1].trim();
+  const bm=t.match(/(\d{2,3}(?:\.\d+)?)\s*[~∼-]\s*(\d{2,3}(?:\.\d+)?)\s*K\s*박스/);if(bm)sc.box={lo:+bm[1]*1000,hi:+bm[2]*1000};
+  let cur=null,mode='';
+  for(let line of t.split('\n')){line=line.trim();if(!line)continue;
+    const sm=line.match(/시나리오\s*([A-Za-z가-힣0-9]{1,3})\s*[—\-–:·]?\s*(.*)/);
+    if(sm){cur={name:sm[1],cond:sm[2].trim(),zones:[],basis:'',inv:'',side:null};sc.parts.push(cur);mode='part';continue}
+    if(/^[^\w가-힣]*지금\s/.test(line)||/^[^\w가-힣]*지금\s*\d/.test(line)){const r=scRange(line);sc.now={rng:r,txt:line.replace(/^[^\w가-힣]+/,''),side:null,odds:null,notes:[]};mode='now';continue}
+    if(/오늘의 한 가지/.test(line)){mode='lesson';continue}
+    if(/^▬|매수\/매도의 권유|투자의 최종|변동성을 동반/.test(line)){mode='end';continue}
+    const kv=line.replace(/^[-•·▪︎*]\s*/,'').match(/^([가-힣A-Za-z0-9 ]{1,8})\s*:\s*(.+)$/);
+    if(mode==='part'&&cur&&kv){const k=kv[1].trim(),v=kv[2].trim();
+      if(/^자리|^구간/.test(k)){const r=scRange(v);if(r)cur.zones.push({n:cur.name,txt:v,...r,side:null})}
+      else if(/^근거/.test(k))cur.basis=v;
+      else if(/^대응|^방향/.test(k)){cur.side=scSide(v);cur.zones.forEach(z=>z.side=z.side||cur.side)}
+      else if(/^무효/.test(k))cur.inv=v;
+      else if(/차$/.test(k)){const r=scRange(v.split(/→|->/)[0]);if(r)cur.zones.push({n:cur.name+' '+k,txt:v,...r,side:scSide(v)})}
+      continue}
+    if(mode==='now'&&sc.now){const o=line.match(/(\d{1,2})\s*:\s*(\d{1,2})/);if(o&&!sc.now.odds)sc.now.odds=[+o[1],+o[2]];const sd=line.match(/(롱|숏)\s*우위/);if(sd)sc.now.side=sd[1];sc.now.notes.push(line.replace(/^[-•·]\s*/,''));continue}
+    if(mode==='lesson'&&!/이번주도|화이팅|고생/.test(line))sc.lesson+=(sc.lesson?' ':'')+line}
+  sc.parts.forEach(p=>p.zones.forEach(z=>{z.side=z.side||p.side||(sc.box?((z.lo+z.hi)/2>(sc.box.lo+sc.box.hi)/2?'숏':'롱'):null)}));
+  return sc}
+function scZones(sc){return sc.parts.flatMap(p=>p.zones.map(z=>({...z,inv:p.inv,basis:p.basis,cond:p.cond})))}
+function scAll(){const L=store.get('scen',[]);const keys=new Set(L.map(x=>x.t+':'+x.raw.length));
+  for(const b of SC.bot)if(!keys.has(b.t+':'+b.text.length)&&/시나리오/.test(b.text.normalize('NFKC')))L.push({id:'b'+b.t,t:b.t,raw:b.text,src:'봇'});
+  return L.map(x=>({...x,sc:scParse(x.raw)})).filter(x=>scZones(x.sc).length).sort((a,b)=>a.t-b.t)}
+async function scLoadBot(){try{const c=instCfg();if(!c.key)return;const r=await fetch(c.url.replace(/\/+$/,'')+'/scen',{headers:{'X-Key':c.key},cache:'no-store'});if(r.ok){const j=await r.json();SC.bot=j.scen||[]}}catch(e){}}
+async function scBars(t0){
+  if(SC.bars&&SC.t0<=t0&&Date.now()/1000-SC.fetched<300)return SC.bars;
+  const out=new Map();let from=Math.floor(t0-72*3600);const now=Math.floor(Date.now()/1000);
+  while(from<now){const to=Math.min(now,from+3600*1990);const j=await getJSON(`${GATE}candlesticks?contract=BTC_USDT&interval=1h&from=${from}&to=${to}`);
+    (j||[]).forEach(k=>out.set(+k.t,{t:+k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c}));from=to+3600}
+  SC.bars=[...out.values()].sort((a,b)=>a.t-b.t);SC.t0=t0;SC.fetched=Date.now()/1000;return SC.bars}
+function scJudge(z,B,t,tEnd){   // 처음 닿은 시각, 닿은 뒤 48시간 반응
+  const i0=B.findIndex(b=>b.t+3600>t);if(i0<0)return{st:'자료 없음'};
+  for(let i=i0;i<B.length;i++){const b=B[i];if(tEnd&&b.t>=tEnd)break;
+    if(b.l<=z.hi&&b.h>=z.lo){const L=z.side==='롱',win=L?z.hi*1.015:z.lo*0.985,lose=L?z.lo*0.99:z.hi*1.01;let res='진행 중',mf=0;
+      for(let k=i;k<Math.min(B.length,i+48);k++){const c=B[k];mf=Math.max(mf,L?c.h/z.hi-1:1-c.l/z.lo);
+        const w=L?c.h>=win:c.l<=win,l=L?c.l<=lose:c.h>=lose;if(w&&l){res=k===i?'같은 봉(판정 보류)':'실패';break}if(l){res='실패';break}if(w){res='성공';break}
+        if(k===i+47)res='반응 없음'}
+      return{st:'도착',ti:b.t,res,mf}}}
+  return{st:'미도착'}}
+function scWhen(t){const d=new Date(t*1000);return d.toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
+function scSvg(B,x,Z){const W=Math.max(320,($('#scNow').clientWidth||700)-10),H=210,pad=34;const A=B.filter(b=>b.t>=x.t-48*3600);if(A.length<3)return'';
+  const ps=A.flatMap(b=>[b.h,b.l]).concat(Z.flatMap(z=>[z.lo,z.hi]));let mn=Math.min(...ps),mx=Math.max(...ps);const sp=mx-mn||1;mn-=sp*.04;mx+=sp*.04;
+  const X=i=>pad+i*(W-pad-6)/(A.length-1),Y=v=>6+(mx-v)/(mx-mn)*(H-24);const xi=A.findIndex(b=>b.t+3600>x.t);
+  let s=`<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block">`;
+  for(const z of Z){const L=z.side==='롱';s+=`<rect x="${pad}" width="${W-pad-6}" y="${Y(z.hi)}" height="${Math.max(2,Y(z.lo)-Y(z.hi))}" fill="${L?'rgba(47,191,113,.13)':'rgba(255,107,107,.13)'}" stroke="${L?'#2fbf71':'#ff6b6b'}" stroke-dasharray="4 3"/><text x="${W-8}" y="${Y(z.hi)-3}" text-anchor="end" font-size="11" fill="${L?'#2fbf71':'#ff6b6b'}">${esc(z.n)} ${z.side||''} ${scLbl(z)}</text>`}
+  if(xi>0)s+=`<line x1="${X(xi)}" x2="${X(xi)}" y1="4" y2="${H-16}" stroke="#8b94a5" stroke-dasharray="3 3"/><text x="${X(xi)+3}" y="${H-4}" font-size="11" fill="#8b94a5">글 ${scWhen(x.t)}</text>`;
+  s+=`<polyline fill="none" stroke="#e6e9ef" stroke-width="1.4" points="${A.map((b,i)=>X(i).toFixed(1)+','+Y(b.c).toFixed(1)).join(' ')}"/>`;
+  [mn+sp*.04,(mn+mx)/2,mx-sp*.04].forEach(v=>s+=`<text x="2" y="${Y(v)+4}" font-size="10.5" fill="#8b94a5">${(v/1000).toFixed(1)}K</text>`);
+  return s+'</svg>'}
+function scCardHTML(x,B,next){const sc=x.sc,Z=scZones(sc),last=B.length?B[B.length-1].c:NaN,tEnd=next?next.t:null,man=store.get('scenMan',{})[x.id]||{};
+  const J=Z.map(z=>({z,j:scJudge(z,B,x.t,tEnd)}));const first=J.filter(o=>o.j.st==='도착').sort((a,b)=>a.j.ti-b.j.ti)[0];
+  const row=o=>{const z=o.z,j=o.j,L=z.side==='롱',d=isFinite(last)?((last<z.lo?z.lo/last-1:last>z.hi?z.hi/last-1:0)*100):NaN;
+    const st=j.st==='도착'?`<b class="${j.res==='성공'?'ok':j.res==='실패'?'bad':'warn'}">${scWhen(j.ti)} 도착 · ${esc(j.res)}</b> <span class="mut">(최대 ${(j.mf*100).toFixed(1)}%)</span>`:j.st==='미도착'?`<span class="mut">미도착 · 지금가에서 ${isFinite(d)?(d>0?'+':'')+d.toFixed(1)+'%':'–'}</span>`:`<span class="mut">${esc(j.st)}</span>`;
+    return`<div class="kline ${j.res==='성공'?'ok':j.res==='실패'?'bad':''}"><small>${esc(z.n)}</small><b style="color:${L?'#2fbf71':'#ff6b6b'}">${esc(z.side||'?')} ${scLbl(z)}</b><span>${st}</span>${z.basis?`<span class="mut" style="width:100%">근거: ${esc(z.basis)}</span>`:''}${z.inv?`<span class="mut" style="width:100%">무효화: ${esc(z.inv)}</span>`:''}</div>`};
+  const now=sc.now?`<div class="stat" style="margin-top:8px"><small>지금 ${sc.now.rng?Math.round(sc.now.rng.lo/100)/10+'~'+Math.round(sc.now.rng.hi/100)/10+'K':''}</small><b>${sc.now.side?esc(sc.now.side)+' 우위':''} ${sc.now.odds?sc.now.odds.join(':'):''}</b>${sc.now.odds?`<div class="bpbar"><i style="width:${(sc.now.odds[0]/(sc.now.odds[0]+sc.now.odds[1])*100).toFixed(0)}%;background:${sc.now.side==='숏'?'#ff6b6b':'#2fbf71'}"></i></div>`:''}<span class="mut" style="font-size:12.5px;display:block;margin-top:4px">${sc.now.notes.map(esc).join(' · ')}</span></div>`:'';
+  return{first,J,html:`<div class="row sb"><b style="font-size:15px">${esc(sc.title||'(제목 없음)')}</b><span class="mut" style="font-size:12.5px">${scWhen(x.t)} · ${esc(x.src||'붙여넣기')}${tEnd?' · 다음 글로 교체됨':''}</span></div>
+   ${sc.box?`<div class="mut" style="font-size:13px;margin:2px 0">큰 틀: ${Math.round(sc.box.lo/1000)}~${Math.round(sc.box.hi/1000)}K 박스 · 지금가 ${isFinite(last)?Math.round(last).toLocaleString():'–'}</div>`:`<div class="mut" style="font-size:13px;margin:2px 0">지금가 ${isFinite(last)?Math.round(last).toLocaleString():'–'}</div>`}
+   ${J.map(row).join('')}${now}
+   ${sc.lesson?`<div class="vnote">오늘의 한 가지: ${esc(sc.lesson)}</div>`:''}
+   <div class="row" style="gap:10px;margin-top:6px;font-size:12.5px"><label><input type="checkbox" data-scinv="${esc(x.id)}" ${man.inv?'checked':''}> 무효화 났음(직접 확인)</label>${String(x.id).startsWith('b')?'':`<button class="btn sm" data-scdel="${esc(x.id)}">지우기</button>`}</div>`}}
+async function renderScen(){const box=$('#scNow');if(!box)return;await scLoadBot();const L=scAll();
+  $('#scSum').textContent=`${L.length}개 · 봇 ${SC.bot.length?'연결됨':'(연결 안 됨)'}`;
+  if(!L.length){box.innerHTML='<div class="mut">아직 시나리오가 없어요. 위 "글 붙여 넣기"에 종합분석을 넣어 주세요.</div>';$('#scList').innerHTML='';$('#scStats').innerHTML='';return}
+  let B=[];try{B=await scBars(L[0].t);SC.err=''}catch(e){SC.err=e.message}
+  const x=L[L.length-1],c=scCardHTML(x,B,null);box.innerHTML=(SC.err?`<div class="bad">시세를 못 불러왔어요: ${esc(SC.err)}</div>`:'')+c.html+scSvg(B,x,scZones(x.sc));
+  const rows=[];let tot=0,arr=0,ok=0,bad=0,firstOk=0,firstN=0;
+  for(let i=L.length-1;i>=0;i--){const y=L[i],r=scCardHTML(y,B,L[i+1]);r.J.forEach(o=>{tot++;if(o.j.st==='도착'){arr++;if(o.j.res==='성공')ok++;if(o.j.res==='실패')bad++}});
+    if(r.first){firstN++;if(r.first.j.res==='성공')firstOk++}
+    if(i<L.length-1)rows.push(`<details style="margin-bottom:8px"><summary style="font-size:13.5px">${scWhen(y.t)} · ${esc(y.sc.title||'(제목 없음)')} — ${r.first?'먼저 닿음: '+esc(r.first.z.n)+' '+esc(r.first.j.res):'닿은 자리 없음'}</summary><div style="margin-top:6px">${r.html}</div></details>`)}
+  $('#scStats').innerHTML=[['시나리오',`${L.length}개 · 자리 ${tot}개`],['도착한 자리',`${arr}/${tot}`],['도착 뒤 반응',arr?`성공 ${ok} · 실패 ${bad} · 나머지 ${arr-ok-bad}`:'아직 없음'],['먼저 닿은 자리의 반응',firstN?`${firstOk}/${firstN} 성공`:'아직 없음']].map(([k,v])=>`<div class="stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
+  $('#scList').innerHTML=rows.join('')||'<div class="mut">지난 시나리오가 쌓이면 여기에 결과가 붙어요.</div>';
+  buildScen();paintOverlay()}
+function buildScen(){scenItems=[];if(!S.bars||!S.bars.length||S.contract!=='BTC_USDT'||!store.get('scenShow',false))return;const L=scAll();if(!L.length)return;const x=L[L.length-1];
+  for(const z of scZones(x.sc)){const Lg=z.side==='롱',col=Lg?'#2fbf71':'#ff6b6b';scenItems.push({k:'box',t0:floorBar(Math.floor(x.t)),t1:null,top:z.hi,bot:z.lo,fill:Lg?'rgba(47,191,113,.08)':'rgba(255,107,107,.08)',stroke:col,dash:[2,4],label:`[시나리오 ${z.n}] ${z.side||''} ${fmtP(z.lo)}~${fmtP(z.hi)}`,lc:col})}}
+$('#scPrev').addEventListener('click',()=>{const sc=scParse($('#scRaw').value),Z=scZones(sc);
+  $('#scPreview').innerHTML=Z.length?`<div class="mut" style="font-size:12.5px">읽은 결과 — 큰 틀: ${sc.box?Math.round(sc.box.lo/1000)+'~'+Math.round(sc.box.hi/1000)+'K':'없음'} · 지금: ${sc.now?esc(sc.now.txt)+' '+(sc.now.side||'')+' '+(sc.now.odds||[]).join(':'):'없음'}</div>`+Z.map(z=>`<div class="kline"><small>${esc(z.n)}</small><b style="color:${z.side==='롱'?'#2fbf71':'#ff6b6b'}">${esc(z.side||'방향?')} ${Math.round(z.lo).toLocaleString()} ~ ${Math.round(z.hi).toLocaleString()}</b><span class="mut">${esc(z.txt)}</span></div>`).join(''):'<div class="bad">자리를 못 읽었어요. "시나리오 A", "- 자리: 51K ~ 52K", "- 1차: 44K → 롱" 같은 줄이 있어야 해요.</div>'});
+$('#scSave').addEventListener('click',()=>{const raw=$('#scRaw').value.trim();if(!raw)return;if(!scZones(scParse(raw)).length){toast('자리를 못 읽어서 저장 안 했어요');return}
+  const tv=$('#scTime').value,t=tv?Math.floor(new Date(tv).getTime()/1000):Math.floor(Date.now()/1000);const L=store.get('scen',[]);L.push({id:'p'+t+'_'+raw.length,t,raw,src:'붙여넣기'});store.set('scen',L);
+  $('#scRaw').value='';$('#scPreview').innerHTML='';$('#scAddBox').open=false;toast('시나리오를 저장했어요');renderScen()});
+$('#scReload').addEventListener('click',()=>{SC.bars=null;renderScen()});
+$('#scChart').addEventListener('click',()=>{store.set('scenShow',true);setMarket('coin');setContract('BTC_USDT');showPage('terminal');const b=$('#ivs button[data-iv="1h"]');if(b)b.click();setTimeout(()=>{buildScen();paintOverlay()},1500)});
+document.addEventListener('click',e=>{const d=e.target.closest('[data-scdel]');if(d){if(!confirm('이 시나리오를 지울까요?'))return;store.set('scen',store.get('scen',[]).filter(x=>x.id!==d.dataset.scdel));renderScen()}});
+document.addEventListener('change',e=>{const c=e.target.closest('[data-scinv]');if(c){const M=store.get('scenMan',{});M[c.dataset.scinv]={...(M[c.dataset.scinv]||{}),inv:c.checked};store.set('scenMan',M)}});
+
 }
 </script>
 </body>
