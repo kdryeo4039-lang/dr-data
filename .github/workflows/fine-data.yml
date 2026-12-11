@@ -21,6 +21,6 @@ jobs:
       - run: python collect/bt/fetch_fine.py ${{ github.event.inputs.start }} ${{ github.event.inputs.contracts }}
       - run: |
           git config user.name "dr-bot"; git config user.email "dr-bot@users.noreply.github.com"
-          git add data/fine
+          git add -f data/fine
           git commit -m "잔봉(1m·5m) 자료 갱신" || echo "변경 없음"
           for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done

@@ -2,7 +2,7 @@
 Gate 무기한 → 안 되거나 기간이 모자라면 OKX 무기한(BTC-USDT-SWAP)으로 채움.
 사용: python fetch_fine.py 시작YYYY-MM-DD BTC_USDT
 저장: data/fine/{계약}_{봉}.json  = {"src":..., "bars":[[t,o,h,l,c,v],...]}"""
-import json, sys, time, os, urllib.request, datetime as dt
+import json, sys, time, os, urllib.request, urllib.error, datetime as dt
 UA = {'User-Agent': 'Mozilla/5.0 dr-fine'}
 START = int(dt.datetime.strptime(sys.argv[1], '%Y-%m-%d').replace(tzinfo=dt.timezone.utc).timestamp())
 CS = sys.argv[2:]
@@ -11,6 +11,9 @@ def get(u, tries=5):
     for i in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=25) as r: return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code == 400: print('400', u[:90]); return None
+            print('retry', u[:90], str(e)[:120], flush=True); time.sleep(1.5 + i * 2)
         except Exception as e:
             print('retry', u[:90], str(e)[:120], flush=True); time.sleep(1.5 + i * 2)
     return None
