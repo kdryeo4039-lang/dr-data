@@ -1,0 +1,26 @@
+name: fine-data
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: '시작일 (YYYY-MM-DD, UTC)'
+        default: '2026-09-25'
+      contracts:
+        description: '종목 (공백 구분)'
+        default: 'BTC_USDT'
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python collect/bt/fetch_fine.py ${{ github.event.inputs.start }} ${{ github.event.inputs.contracts }}
+      - run: |
+          git config user.name "dr-bot"; git config user.email "dr-bot@users.noreply.github.com"
+          git add data/fine
+          git commit -m "잔봉(1m·5m) 자료 갱신" || echo "변경 없음"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
