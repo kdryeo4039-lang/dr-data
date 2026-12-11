@@ -448,7 +448,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
     <div id="scList" style="margin-top:8px"></div>
   </div>
   <div class="card">
-    <div class="row sb"><h2 style="margin:0">기계 시나리오 <span class="tr wait">큰 틀까지 · 미검증</span></h2><div class="row" style="gap:6px"><select id="mcC"><option>BTC_USDT</option><option>ETH_USDT</option><option>SOL_USDT</option><option>XRP_USDT</option><option>DOGE_USDT</option></select><button class="btn sm" id="mcRun">다시 계산</button></div></div>
+    <div class="row sb"><h2 style="margin:0">기계 시나리오 <span class="tr wait">큰 틀까지 · 미검증</span></h2><div class="row" style="gap:6px"><select id="mcC"><optgroup label="코인"><option>BTC_USDT</option><option>ETH_USDT</option><option>SOL_USDT</option><option>XRP_USDT</option><option>DOGE_USDT</option></optgroup><optgroup label="주식·지수 (Gate 무기한)"><option>NAS100_USDT</option><option>SPX500_USDT</option><option>QQQ_USDT</option><option>NVDA_USDT</option><option>TSLA_USDT</option><option>SAMSUNG_USDT</option><option>SKHYNIX_USDT</option><option>XAU_USDT</option></optgroup><optgroup label="국장·미장 (일봉)" id="mcDDg"><option value="kr:005930">삼성전자</option><option value="kr:000660">SK하이닉스</option></optgroup></select><input id="mcCode" placeholder="국장 6자리 / 미장 티커" style="width:150px"><button class="btn sm" id="mcCodeGo">보기</button><button class="btn sm" id="mcRun">다시 계산</button></div></div>
     <div id="mcBox" style="margin-top:8px"></div>
   </div>
   <div class="card">
@@ -666,6 +666,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
   </aside>
   <div class="kmain">
     <div class="card"><div class="row sb"><h2 style="margin:0" id="reTitle">부동산 대시보드</h2><small class="mut" id="reUpd"></small></div><div id="reNow" style="margin-top:8px"></div></div>
+    <div class="card"><div class="row sb" style="flex-wrap:wrap;gap:6px"><h2 style="margin:0">부동산 시나리오 <span class="tr wait">과거 기록 기반</span></h2><div class="seg" id="reHz"><button data-h="6">6개월</button><button data-h="12">1년</button><button data-h="36">3년</button><button data-h="60">5년</button></div></div><div id="reScen" style="margin-top:8px"></div></div>
     <div class="card"><h3 style="margin:0 0 6px;font-size:14px">같은 단지 가격 흐름 <small class="mut">같은 아파트·같은 평형끼리 비교 · 막대 = 최근 3개월이 그 앞 3개월보다 몇 % 변했나 (매매 초록·빨강 / 전세 노랑 선)</small></h3><div id="reC0" style="height:220px"></div></div>
     <div class="card"><div class="row sb"><h2 style="margin:0">청약 공고</h2><small class="mut" id="subNote"></small></div>
       <div style="overflow:auto;margin-top:8px"><table class="tbl" id="subTbl"></table></div>
@@ -2804,7 +2805,7 @@ async function reLoad(){
   $('#reList').innerHTML=Object.entries(G).map(([g,rs])=>`<div class="mut" style="font-size:12px;margin:8px 6px 2px">${esc(g)} <span style="float:right">${rs.length}</span></div>`+rs.map(r=>`<div class="krow${r.code===RE2.sel?' on':''}" data-re="${r.code}"><span>${esc(r.name)}</span><span class="n">${r.now.jr!=null?Math.round(r.now.jr)+'%':'–'}</span></div>`).join('')).join('');
   reShow(RE2.sel);reSub()}
 $('#reList').addEventListener('click',e=>{const r=e.target.closest('[data-re]');if(r){RE2.sel=r.dataset.re;store.set('reSel2',RE2.sel);$$('#reList .krow').forEach(x=>x.classList.toggle('on',x.dataset.re===RE2.sel));reShow(RE2.sel);reSub()}});
-function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.regions[0];if(!r)return;RE2.sel=r.code;const m=r.now;
+function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.regions[0];if(!r)return;RE2.sel=r.code;const m=r.now;try{setTimeout(()=>reScen(r),0)}catch(e){}
   $('#reTitle').innerHTML=`${esc(r.grp)} ${esc(r.name)} <small class="mut">${r.code}</small>`;
   const TR={ok:'<span class="tr ok">믿을 만함</span>',ref:'<span class="tr ref">참고</span>',wait:'<span class="tr wait">수집 중</span>'};
   const dir=(x,big=1)=>x==null?null:Math.abs(x)<0.3?'보합':x>0?(x>=big?'오르는 중':'천천히 오르는 중'):(x<=-big?'내리는 중':'천천히 내리는 중');
@@ -3024,11 +3025,17 @@ function scCardHTML(x,B,next){const sc=x.sc,Z=scZones(sc),last=B.length?B[B.leng
    <div class="row" style="gap:10px;margin-top:6px;font-size:12.5px"><label><input type="checkbox" data-scinv="${esc(x.id)}" ${man.inv?'checked':''}> 무효화 났음(직접 확인)</label>${String(x.id).startsWith('b')?'':`<button class="btn sm" data-scdel="${esc(x.id)}">지우기</button>`}</div>`}}
 /* 기계 시나리오(큰 틀까지): 자리 고르기는 빼고 — 큰 틀 · 지금 위치 · 프레임 방향 · 근거 선 값과 겹침 */
 function mcC(){const v=($('#mcC')&&$('#mcC').value)||'BTC_USDT';return v}
+function mcIsDD(){return /^(kr|us):/.test(mcC())}
+async function mcDD(){const [m,code]=mcC().split(':');const j=await getJSON(DRDATA+m+'/'+code+'.json?t='+Math.floor(Date.now()/600e3));
+  const D=j.d.map((d,i)=>({time:Date.parse(d+'T00:00:00Z')/1000,open:+j.o[i],high:+j.h[i],low:+j.l[i],close:+j.c[i],volume:+j.v[i]})).filter(b=>isFinite(b.close)&&b.close>0&&isFinite(b.high)&&isFinite(b.low));D.name=j.name||code;return D}
+function toWeek(D){const m=new Map();for(const b of D){const d=new Date(b.time*1000),k=b.time-((d.getUTCDay()+6)%7)*86400,x=m.get(k);if(!x)m.set(k,{...b,time:k});else{x.high=Math.max(x.high,b.high);x.low=Math.min(x.low,b.low);x.close=b.close}}return[...m.values()]}
 async function mcBars(tf,limit){const j=await getJSON(`${GATE}candlesticks?contract=${encodeURIComponent(mcC())}&interval=${tf}&limit=${limit}`);
   return j.map(k=>({time:+k.t,open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v})).sort((a,b)=>a.time-b.time)}
 async function machScen(){
-  const [W,D,H4,H1]=await Promise.all([mcBars('7d',300),mcBars('1d',1000),mcBars('4h',1000),mcBars('1h',1000)]);
-  const cl=a=>a.map(b=>b.close),last=H1[H1.length-1].close,dl=D.length-2;   // 날봉은 마감된 봉 기준
+  const dd=mcIsDD();let W,D,H4=null,H1=null,name=mcC();
+  if(dd){D=await mcDD();name=D.name;W=toWeek(D)}else [W,D,H4,H1]=await Promise.all([mcBars('7d',300),mcBars('1d',1000),mcBars('4h',1000),mcBars('1h',1000)]);
+  if(!D||D.length<40)throw new Error('일봉 자료가 너무 짧아요 ('+(D?D.length:0)+'개)');
+  const cl=a=>a.map(b=>b.close),last=(H1||D)[(H1||D).length-1].close,dl=dd?D.length-1:D.length-2;   // 코인 날봉은 마감된 봉 기준(국장·미장 일봉은 수집 시점에 마감됨)
   // 큰 틀 박스: 최근 30일 최저점 → 그 뒤 최고점
   const look=D.slice(-31,-1);let li=0;look.forEach((b,i)=>{if(b.low<look[li].low)li=i});
   const after=look.slice(li);let hi=after[0];after.forEach(b=>{if(b.high>hi.high)hi=b});
@@ -3036,23 +3043,24 @@ async function machScen(){
   const where=pos<0?'박스 아래로 이탈':pos>1?'박스 위로 돌파':pos<0.2?'박스 하단 끝':pos>0.8?'박스 상단 끝':pos<0.35||pos>0.65?'박스 안, 끝 쪽':'박스 가운데';
   // 프레임 방향
   const dir=(B)=>{const t=tsaCalc(B),k=akfCalc(B),i=B.length-1;return{safe:t.dyn[i],up:t.up[i],kal:k.est[i],kg:k.green[i],d:t.up[i]&&k.green[i]?'상승':!t.up[i]&&!k.green[i]?'하락':'엇갈림'}};
-  const Dd=dir(D.slice(0,dl+1)),D4=dir(H4),D1=dir(H1);let Wd=null;try{Wd=dir(W.slice(0,-1))}catch(e){}
+  const Dd=dir(D.slice(0,dl+1)),D4=H4?dir(H4):null,D1=H1?dir(H1):null;let Wd=null;try{if(W.length>=30){Wd=dir(W.slice(0,-1));if(!isFinite(Wd.safe))Wd=null}}catch(e){}
   let rg=null;try{const Dc=D.slice(0,dl+1);rg=dailyRegime(Dc,detectBoxes(Dc))}catch(e){}
   const sma=(a,n)=>{const v=smaArr(cl(a),n);return v[v.length-1]},ema=(a,n)=>{const v=emaArr(cl(a),n);return v[v.length-1]};
   const Dc=D.slice(0,dl+1);
-  const L=[{n:'날봉 녹색선(SAFE)',p:Dd.safe},{n:'날봉 칼만선'+(Dd.kg?'(초록)':'(빨강)'),p:Dd.kal},{n:'날봉 7선',p:sma(Dc,7)},{n:'날봉 200이평',p:ema(Dc,200)},
-    {n:'4H 녹색선(SAFE)',p:D4.safe},{n:'4H 칼만선'+(D4.kg?'(초록)':'(빨강)'),p:D4.kal},{n:'4H 200이평',p:ema(H4,200)},{n:'1H 200이평',p:ema(H1,200)}];
+  const L=[{n:'날봉 녹색선(SAFE)',p:Dd.safe},{n:'날봉 칼만선'+(Dd.kg?'(초록)':'(빨강)'),p:Dd.kal},{n:'날봉 7선',p:sma(Dc,7)},{n:'날봉 200이평',p:Dc.length>=200?ema(Dc,200):NaN},{n:'날봉 60이평',p:dd?sma(Dc,60):NaN},{n:'날봉 20이평',p:dd?sma(Dc,20):NaN}];
+  if(H4)L.push({n:'4H 녹색선(SAFE)',p:D4.safe},{n:'4H 칼만선'+(D4.kg?'(초록)':'(빨강)'),p:D4.kal},{n:'4H 200이평',p:ema(H4,200)});
+  if(H1)L.push({n:'1H 200이평',p:ema(H1,200)});
   if(W&&W.length>200)L.push({n:'주봉 200이평(SMA)',p:sma(W.slice(0,-1),200)});
   [[0.5,'피보 0.5'],[0.618,'피보 0.618'],[0.786,'피보 0.786']].forEach(([r,n])=>L.push({n:n+'(참고)',p:box.hi-(box.hi-box.lo)*r,fib:1}));
   if(Wd)L.push({n:'주봉 녹색선(SAFE)',p:Wd.safe});
   const LL=L.filter(x=>isFinite(x.p)).map(x=>({...x,d:(x.p/last-1)*100})).sort((a,b)=>b.p-a.p);
   const ov=[];for(let a=0;a<LL.length;a++)for(let b=a+1;b<LL.length;b++)if(!LL[a].fib&&!LL[b].fib&&Math.abs(LL[a].p/LL[b].p-1)<=0.015&&LL[a].n.slice(0,2)!==LL[b].n.slice(0,2))ov.push([LL[a],LL[b]]);
-  const low5=Math.min(...H1.slice(-120).map(b=>b.low));
-  const r4=H4.slice(-180).map((b,i,a)=>i?Math.abs(Math.log(b.close/a[i-1].close)):0).slice(1).sort((x,y)=>x-y),mv4=r4[Math.floor(r4.length/2)]||0.01;
-  return{c:mcC(),t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,H4,low5,mv4}}
+  const low5=H1?Math.min(...H1.slice(-120).map(b=>b.low)):Math.min(...D.slice(-5).map(b=>b.low));
+  const DB=H4||D,r4=DB.slice(-180).map((b,i,a)=>i?Math.abs(Math.log(b.close/a[i-1].close)):0).slice(1).sort((x,y)=>x-y),mv4=r4[Math.floor(r4.length/2)]||0.01;
+  return{c:mcC(),name,dd,t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,H4:DB,barSec:H4?14400:86400,barLbl:H4?'4시간봉':'일봉',low5,mv4}}
 function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*1000).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'});
   const fr=(n,x)=>x?`<div class="stat"><small>${n}</small><b class="${x.d==='상승'?'ok':x.d==='하락'?'bad':'warn'}">${x.d}</b><span class="mut" style="font-size:12px;display:block">녹색선 ${f(x.safe)} ${M.last>=x.safe?'위':'아래'} · 칼만 ${x.kg?'초록':'빨강'}</span></div>`:'';
-  return`<div class="kline"><small>큰 틀</small><b>${f(M.box.lo)} ~ ${f(M.box.hi)} 박스</b><span class="mut">최근 30일 최저점(${dt(M.box.tlo)}) → 그 뒤 최고점(${dt(M.box.thi)})</span></div>
+  return`<div class="mut" style="font-size:13px;margin-bottom:4px"><b>${esc(M.name)}</b>${M.dd?' · 일봉 기준(장중 자료 없음)':''}</div><div class="kline"><small>큰 틀</small><b>${f(M.box.lo)} ~ ${f(M.box.hi)} 박스</b><span class="mut">최근 30일 최저점(${dt(M.box.tlo)}) → 그 뒤 최고점(${dt(M.box.thi)})</span></div>
   <div class="kline ${M.where==='박스 가운데'?'warn':''}"><small>지금 위치</small><b>${f(M.last)} · 박스의 ${Math.round(M.pos*100)}%</b><span>${M.where}${M.where==='박스 가운데'?' → 관망 구간 (강사 원칙: 박스 가운데는 흔들기, 끝에서만)':''}</span></div>
   ${M.rg?`<div class="kline"><small>날봉 국면</small><span>${esc(rgTxt(M.rg))}</span></div>`:''}
   <div class="stats" style="margin-top:6px">${fr('주봉',M.Wd)}${fr('날봉',M.Dd)}${fr('4시간봉',M.D4)}${fr('1시간봉',M.D1)}</div>
@@ -3079,7 +3087,7 @@ function machPlan(M){
   P.push({id:'A',name:'반등 → 위 저항에서 막힘 → 하락',path:[last,...(s1&&bear?[]:[]),mid,s1||(lo+H*0.25),lo],
     trig:`${Math.round(R1.lo).toLocaleString()}~${Math.round(R1.hi).toLocaleString()}(${R1.why})까지 반등 뒤 윗꼬리·하방 마감`,act:'위 저항에서 숏, 박스 하단 쪽 익절',inv:`위 저항 위 날봉 마감`,rank:bear?'높음':bull?'낮음':'중간'});
   P.push({id:'B',name:'아래 먼저 → 지지에서 반등',path:[last,s1||(lo+H*0.25),last+(mid-last)*0.6],
-    trig:`${s1?Math.round(s1).toLocaleString()+'('+S1.why+')':'박스 아래쪽'}까지 밀린 뒤 1H 반등 신호`,act:'지지에서 짧게 롱(큰 방향 반대면 단타·½)',inv:`${s1?Math.round(s1*0.99).toLocaleString():Math.round(lo).toLocaleString()} 아래 마감`,rank:bear?'중간':'높음'});
+    trig:`${s1?Math.round(s1).toLocaleString()+'('+S1.why+')':'박스 아래쪽'}까지 밀린 뒤 ${M.dd?'일봉':'1H'} 반등 신호`,act:'지지에서 짧게 롱(큰 방향 반대면 단타·½)',inv:`${s1?Math.round(s1*0.99).toLocaleString():Math.round(lo).toLocaleString()} 아래 마감`,rank:bear?'중간':'높음'});
   P.push({id:'C',name:'박스 하단까지 → 하단에서 반등',path:[last,lo*1.005,lo+H*0.35],
     trig:`${Math.round(lo).toLocaleString()}(${S2.why}) 재시험`,act:'박스 하단 롱(끝에서만)',inv:`${Math.round(lo*0.985).toLocaleString()} 아래 날봉 마감`,rank:'중간'});
   P.push({id:'D',name:'위 저항 돌파(무효화) → 다음 저항',path:[last,mid,R1.hi*1.01,R2.p],
@@ -3106,15 +3114,15 @@ function machDraw(M,PL){const B=M.H4.slice(-90),W=Math.max(360,($('#mcBox').clie
   PL.P.slice().reverse().forEach(p=>{let i=B.length-1,pts=[[X(i),Y(p.path[0])]];for(let k=1;k<p.path.length;k++){const d=Math.abs(Math.log(p.path[k]/p.path[k-1]));i+=Math.max(2,Math.round(d/mv*0.8));pts.push([X(Math.min(i,n-1)),Y(p.path[k])])}
     const c=col[p.rank];s+=`<polyline fill="none" stroke="${c}" stroke-width="${wd[p.rank]}" ${p.rank==='높음'?'':'stroke-dasharray="6 4"'} points="${pts.map(q=>q.map(v=>v.toFixed(1)).join(',')).join(' ')}"/>`;
     const e=pts[pts.length-1];s+=`<circle cx="${e[0]}" cy="${e[1]}" r="3" fill="${c}"/><text x="${Math.min(e[0]+5,W-padR-14)}" y="${e[1]+4}" font-size="11.5" font-weight="700" fill="${c}">${p.id}</text>`});
-  s+=`<line x1="${X(B.length-1)}" x2="${X(B.length-1)}" y1="6" y2="${Hh-18}" stroke="#3a4252" stroke-dasharray="2 3"/><text x="${X(B.length-1)+4}" y="${Hh-6}" font-size="10.5" fill="#8b94a5">지금 · 4시간봉</text>`;
+  s+=`<line x1="${X(B.length-1)}" x2="${X(B.length-1)}" y1="6" y2="${Hh-18}" stroke="#3a4252" stroke-dasharray="2 3"/><text x="${X(B.length-1)+4}" y="${Hh-6}" font-size="10.5" fill="#8b94a5">지금 · ${M.barLbl}</text>`;
   return s+'</svg>'}
 function machPlanHTML(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString();
   return`<div class="row sb" style="margin:10px 0 4px"><b style="font-size:14.5px">시나리오 그림 <span class="tr wait">기계 초안 · 미검증</span></b><span class="mut" style="font-size:12px">정렬 점수 ${PL.score>0?'+':''}${PL.score} (주3·날2·4H1·1H0.5, 상승+ 하락−) → ${PL.bear?'하락 정렬':PL.bull?'상승 정렬':'엇갈림'}</span></div>
   ${machDraw(M,PL)}
   <div class="stat" style="margin:6px 0"><small>기본 확률 (거리만으로 계산 · 무작위 걸음 기준)</small><b>위 저항 먼저 ${Math.round(PL.pUp*100)}% · 아래 지지 먼저 ${100-Math.round(PL.pUp*100)}%</b><span class="mut" style="font-size:12px;display:block">과거 651일에서 실제와 거의 같았어요(구간별 ±5%p 안팎, 0.3~0.5 구간만 실제가 13%p 낮음). 예측이 아니라 출발점이에요.</span></div>
-  <div class="mut" style="font-size:12px;margin:4px 0 6px">굵은 노란선 = 먼저 닿을 쪽(가까운 쪽) · 흰 점선 = 그다음 · 회색 점선 = 돌파·이탈 · 빨간 띠 = 위 저항(겹친 선) · 초록 점선 = 아래 첫 지지 · 노란 점선 상자 = 큰 틀 박스. 경로 길이(시간)는 최근 4시간봉 평균 움직임으로 어림한 것이에요.</div>
-  ${PL.P.map(p=>`<div class="kline ${p.rank==='높음'?'warn':''}"><small>${p.id} · ${p.rank}</small><b>${esc(p.name)}</b><span style="width:100%">조건: ${esc(p.trig)}</span><span style="width:100%">대응: ${esc(p.act)} · 무효화: ${esc(p.inv)}${p.to?` · 다음 목표 ${f(p.to.p)} (${esc(p.to.why)})`:''}</span></div>`).join('')}
-  <div class="vnote"><b>과거 시험(BTC 2025-02~2026-11, 651일, 그날까지 자료만 사용)</b><br>
+  <div class="mut" style="font-size:12px;margin:4px 0 6px">굵은 노란선 = 먼저 닿을 쪽(가까운 쪽) · 흰 점선 = 그다음 · 회색 점선 = 돌파·이탈 · 빨간 띠 = 위 저항(겹친 선) · 초록 점선 = 아래 첫 지지 · 노란 점선 상자 = 큰 틀 박스. 경로 길이(시간)는 최근 ${M.barLbl} 평균 움직임으로 어림한 것이에요.</div>
+  ${PL.P.map(p=>`<div class="kline ${p.rank==='높음'?'warn':''}"><small>${p.id} · ${({높음:'먼저 닿을 쪽',중간:'그다음',낮음:'돌파·이탈'})[p.rank]}</small><b>${esc(p.name)}</b><span style="width:100%">조건: ${esc(p.trig)}</span><span style="width:100%">대응: ${esc(p.act)} · 무효화: ${esc(p.inv)}${p.to?` · 다음 목표 ${f(p.to.p)} (${esc(p.to.why)})`:''}</span></div>`).join('')}
+  <div class="vnote"><b>과거 시험(BTC 2025-02~2026-11, 651일, 그날까지 자료만 사용)</b>${M.c==='BTC_USDT'?'':' — <span class="warn">이 종목은 아직 시험 안 함. BTC 결과를 참고로만 보세요</span>'}<br>
   · 박스 피보 되돌림 롱 반응: 0.618 35% · 0.5 30% · 0.786 29% · 0.382 22% — 아무 가격 31%. 0.618만 조금 높지만 우연 범위예요(참고 선으로만 표시).<br>
   · 먼저 닿는 쪽: '가까운 쪽 먼저'가 79%였지만, 이건 실력이 아니라 거리 계산이에요 — 가격이 아무렇게나 움직여도(무작위 걸음) 77%가 나와요. 그래서 등급 대신 <b>거리로 계산한 기본 확률</b>을 보여 줘요. (프레임 정렬로 고른 방향은 44%로 오히려 나빠서 버렸어요)<br>
   · 위 저항(겹친 선)에서 숏 반응(3% 먼저 vs 1% 위로 뚫림): 34~36% — 같은 거리 아무 가격 38%와 같아요. <b>겹친 선이라고 더 잘 막히지 않았어요.</b><br>
@@ -3139,7 +3147,7 @@ async function renderScen(){const box=$('#scNow');if(!box)return;renderMach();aw
   buildScen();paintOverlay()}
 function buildScen(){scenItems=[];if(!S.bars||!S.bars.length||!store.get('scenShow',false))return;
   if(MC&&store.get('machShow',true)&&(MC.c||'BTC_USDT')===S.contract){try{const PL=machPlan(MC),mv=MC.mv4||0.01,col={높음:'#f0b429',중간:'#e7eaf0',낮음:'#6b7280'};
-    for(const q of PL.P){let t=MC.t,pts=[[S.bars[S.bars.length-1].time,q.path[0]]];for(let k=1;k<q.path.length;k++){const d=Math.abs(Math.log(q.path[k]/q.path[k-1]));t+=Math.max(2,Math.round(d/mv*0.8))*14400;pts.push([t,q.path[k]])}
+    for(const q of PL.P){let t=MC.t,pts=[[S.bars[S.bars.length-1].time,q.path[0]]];for(let k=1;k<q.path.length;k++){const d=Math.abs(Math.log(q.path[k]/q.path[k-1]));t+=Math.max(2,Math.round(d/mv*0.8))*(MC.barSec||14400);pts.push([t,q.path[k]])}
       scenItems.push({k:'path',pts,c:col[q.rank],w:q.rank==='높음'?2.4:1.2,dash:q.rank==='높음'?[]:[6,4],label:`기계 ${q.id}`})}
     scenItems.push({k:'box',t0:floorBar(MC.box.tlo),t1:null,top:MC.box.hi,bot:MC.box.lo,fill:'rgba(240,180,41,.03)',stroke:'#f0b429',dash:[3,4],label:'기계 큰 틀 박스',lc:'#f0b429'})}catch(e){}}if(S.contract!=='BTC_USDT')return;const L=scAll();if(!L.length)return;const x=L[L.length-1];
   for(const z of scZones(x.sc)){const Lg=z.side==='롱',col=Lg?'#2fbf71':'#ff6b6b';scenItems.push({k:'box',t0:floorBar(Math.floor(x.t)),t1:null,top:z.hi,bot:z.lo,fill:Lg?'rgba(47,191,113,.08)':'rgba(255,107,107,.08)',stroke:col,dash:[2,4],label:`[시나리오 ${z.n}] ${z.side||''} ${fmtP(z.lo)}~${fmtP(z.hi)}`,lc:col})}}
@@ -3149,11 +3157,45 @@ $('#scSave').addEventListener('click',()=>{const raw=$('#scRaw').value.trim();if
   const tv=$('#scTime').value,t=tv?Math.floor(new Date(tv).getTime()/1000):Math.floor(Date.now()/1000);const L=store.get('scen',[]);L.push({id:'p'+t+'_'+raw.length,t,raw,src:'붙여넣기'});store.set('scen',L);
   $('#scRaw').value='';$('#scPreview').innerHTML='';$('#scAddBox').open=false;toast('시나리오를 저장했어요');renderScen()});
 $('#scReload').addEventListener('click',()=>{SC.bars=null;renderScen()});
-$('#mcRun').addEventListener('click',renderMach);$('#mcC').addEventListener('change',renderMach);
-$('#scChart').addEventListener('click',()=>{store.set('scenShow',true);setMarket('coin');setContract(mcC());showPage('terminal');const b=$('#ivs button[data-iv="4h"]');if(b)b.click();
+$('#mcRun').addEventListener('click',renderMach);$('#mcC').addEventListener('change',renderMach);$('#mcCodeGo').addEventListener('click',()=>{const v=$('#mcCode').value.trim().toUpperCase();if(!v)return;const k=(/^\d{6}$/.test(v)?'kr:':'us:')+v;if(![...$('#mcC').options].some(o=>o.value===k)){const o=document.createElement('option');o.value=k;o.textContent=v;$('#mcDDg').appendChild(o)}$('#mcC').value=k;renderMach()});
+$('#scChart').addEventListener('click',()=>{if(mcIsDD()){toast('국장·미장 종목은 터미널 차트가 없어서 여기 그림으로만 봐요');return}store.set('scenShow',true);setMarket(/^(NAS100|SPX500|QQQ|NVDA|TSLA|SAMSUNG|SKHYNIX|XAU)_/.test(mcC())?'stock':'coin');setContract(mcC());showPage('terminal');const b=$('#ivs button[data-iv="4h"]');if(b)b.click();
   setTimeout(()=>{if(chart){const T=chart.timeScale();T.applyOptions({rightOffset:45});T.setVisibleLogicalRange({from:(S.bars.length||200)-120,to:(S.bars.length||200)+45})}buildScen();paintOverlay()},1800)});
 document.addEventListener('click',e=>{const d=e.target.closest('[data-scdel]');if(d){if(!confirm('이 시나리오를 지울까요?'))return;store.set('scen',store.get('scen',[]).filter(x=>x.id!==d.dataset.scdel));renderScen()}});
 document.addEventListener('change',e=>{const c=e.target.closest('[data-scinv]');if(c){const M=store.get('scenMan',{});M[c.dataset.scinv]={...(M[c.dataset.scinv]||{}),inv:c.checked};store.set('scenMan',M)}});
+
+/* 부동산 시나리오: 과거 비슷한 흐름 뒤 같은 단지 가격 변화 분포 → 좋은·보통·나쁜 경우 + 그림 */
+var REH=store.get('reH','36');
+function reScen(r){const box=$('#reScen');if(!box||!r)return;const m=r.now,F=m.fc,E=RE2.E;
+  if(!F||!F.all){box.innerHTML='<div class="mut">이 지역은 과거 기록이 아직 모자라요.</div>';return}
+  const pick=h=>h==='6'?{all:F.all,base:F.base}:(F.hz&&F.hz[h])||null,z=pick(REH);
+  $$('#reHz button').forEach(b=>b.classList.toggle('on',b.dataset.h===REH));
+  if(!z||!z.all||z.all.n<60){box.innerHTML='<div class="mut">이 기간은 과거 기록이 아직 모자라요.</div>';return}
+  const A=z.all,Bs=z.base,HZ={'6':'6개월','12':'1년','36':'3년','60':'5년'}[REH],pr=m.s85,ek2=v=>v>=10000?(v/10000).toFixed(v>=100000?1:2)+'억':Math.round(v).toLocaleString()+'만';
+  const at=p=>pr?` (${ek2(pr*(1+p/100))})`:'';
+  // 부채꼴 그림: 0 → p10·p25·중간·p75·p90
+  const W=Math.max(320,(box.clientWidth||700)-4),H=230,pl=44,pr2=190,ys=[A.p10,A.p90,Bs.p10,Bs.p90,0];const mn=Math.min(...ys)-3,mx=Math.max(...ys)+3,Y=v=>10+(mx-v)/(mx-mn)*(H-30),x0=pl,x1=W-pr2;
+  let s=`<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block;background:#0e1014;border-radius:8px">`;
+  s+=`<line x1="${x0}" x2="${x1}" y1="${Y(0)}" y2="${Y(0)}" stroke="#3a4252" stroke-dasharray="3 3"/><text x="4" y="${Y(0)+4}" font-size="10.5" fill="#8b94a5">지금</text>`;
+  s+=`<polygon points="${x0},${Y(0)} ${x1},${Y(A.p90)} ${x1},${Y(A.p10)}" fill="rgba(240,180,41,.10)"/><polygon points="${x0},${Y(0)} ${x1},${Y(A.p75)} ${x1},${Y(A.p25)}" fill="rgba(240,180,41,.18)"/>`;
+  const ln=(v,c,w,d,t)=>`<line x1="${x0}" y1="${Y(0)}" x2="${x1}" y2="${Y(v)}" stroke="${c}" stroke-width="${w}" ${d?'stroke-dasharray="5 4"':''}/><text x="${x1+6}" y="${Y(v)+4}" font-size="11" fill="${c}">${t} ${v>=0?'+':''}${v}%${pr?' · '+ek2(pr*(1+v/100)):''}</text>`;
+  s+=ln(A.p90,'#2fbf71',1.4,0,'좋은 경우')+ln(A.med,'#f0b429',2.4,0,'중간')+ln(A.p10,'#ff6b6b',1.4,0,'나쁜 경우');
+  s+=`<line x1="${x0}" y1="${Y(0)}" x2="${x1}" y2="${Y(Bs.med)}" stroke="#8b94a5" stroke-width="1.2" stroke-dasharray="4 4"/>`;
+  s+=`<text x="${x1}" y="${H-6}" text-anchor="end" font-size="10.5" fill="#8b94a5">${HZ} 뒤 · 회색 점선 = 전체 평균(조건 없이)</text></svg>`;
+  const d=(a,b)=>{const x=+(a-b).toFixed(1);return x===0?'같음':(x>0?'+':'')+x}
+  const LC=m.long;const FC=E.fcCheck;
+  box.innerHTML=`<div class="kline"><small>지금 상태</small><b>${esc(F.qb||'')} · ${esc(F.vb||'')}</b><span class="mut">같은 단지 3개월 ${m.cxQ!=null?sgn(m.cxQ,1)+'%':'–'} · 1년 ${m.cxY!=null?sgn(m.cxY,1)+'%':'–'} · 전세 3개월 ${m.jxQ!=null?sgn(m.jxQ,1)+'%':'–'}${LC&&LC.verdict?' · 3년 위치: '+esc(LC.verdict):''}</span></div>
+  ${s}
+  <div class="stats" style="margin-top:8px">
+   <div class="stat"><small>오를 확률 / 내릴 확률</small><b>${A.up}% / ${A.dn}%</b><span class="mut" style="font-size:12px;display:block">전체 평균 ${Bs.up}% / ${Bs.dn}%</span></div>
+   <div class="stat"><small>오르면 평균 / 내리면 평균</small><b>${sgn(A.upAvg,1)}% / ${sgn(A.dnAvg,1)}%</b><span class="mut" style="font-size:12px;display:block">손익비 ${A.pay} (전체 ${Bs.pay})</span></div>
+   <div class="stat"><small>기대값 (확률 × 크기)</small><b>${sgn(A.ev,1)}%</b><span class="mut" style="font-size:12px;display:block">전체 평균과 차이 ${d(A.ev,Bs.ev)}%p</span></div>
+   <div class="stat"><small>과거 표본</small><b>${A.n.toLocaleString()}건</b><span class="mut" style="font-size:12px;display:block">${z.from?z.from.slice(0,4)+'~'+z.to.slice(0,4)+' 시작':''} · 모든 지역 같은 흐름</span></div></div>
+  <div class="kline ok"><small>좋은 경우</small><b>${sgn(A.p90,1)}%${at(A.p90)}</b><span class="mut">비슷했던 때 상위 10% · 상위 25%는 ${sgn(A.p75,1)}%</span></div>
+  <div class="kline warn"><small>보통</small><b>${sgn(A.med,1)}%${at(A.med)}</b><span class="mut">중간값 · 전체 평균 중간값 ${sgn(Bs.med,1)}%</span></div>
+  <div class="kline bad"><small>나쁜 경우</small><b>${sgn(A.p10,1)}%${at(A.p10)}</b><span class="mut">하위 10% · 하위 25%는 ${sgn(A.p25,1)}%</span></div>
+  <div class="vnote"><b>이 시나리오가 바뀌는 조건</b>: 지금 분류는 '${esc(F.qb||'')}' + '${esc(F.vb||'')}'예요. 같은 단지 3개월 흐름이 반대로 돌거나 거래량이 반대로 바뀌면 다른 묶음으로 넘어가요. 금리·입주 물량은 아직 이 계산에 없어요.<br>
+  <b>믿을 만한가</b>: 6개월 오를지 맞히기를 2020-09 이후로 시험했을 때 '비슷한 흐름' 조건 ${FC?FC.hit:'–'}% vs 조건 없이 ${FC?FC.baseHit:'–'}%. 조건이 주는 정보는 작아요. 확률보다 <b>좋은·나쁜 경우의 폭</b>(손실이 어디까지 갈 수 있나)을 보는 용도로 쓰세요.${pr?'<br>억 원 환산은 60~85㎡ 3개월 중위가 '+ek2(pr)+' 기준 어림이에요.':''}</div>`}
+$('#reHz').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(!b)return;REH=b.dataset.h;store.set('reH',REH);const r=RE2.E&&RE2.E.regions.find(x=>x.code===RE2.sel);reScen(r)});
 
 }
 </script>
