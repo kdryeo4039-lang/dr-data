@@ -448,7 +448,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
     <div id="scList" style="margin-top:8px"></div>
   </div>
   <div class="card">
-    <div class="row sb"><h2 style="margin:0">기계 시나리오 <span class="tr wait">큰 틀까지 · 미검증</span></h2><button class="btn sm" id="mcRun">다시 계산</button></div>
+    <div class="row sb"><h2 style="margin:0">기계 시나리오 <span class="tr wait">큰 틀까지 · 미검증</span></h2><div class="row" style="gap:6px"><select id="mcC"><option>BTC_USDT</option><option>ETH_USDT</option><option>SOL_USDT</option><option>XRP_USDT</option><option>DOGE_USDT</option></select><button class="btn sm" id="mcRun">다시 계산</button></div></div>
     <div id="mcBox" style="margin-top:8px"></div>
   </div>
   <div class="card">
@@ -3023,7 +3023,8 @@ function scCardHTML(x,B,next){const sc=x.sc,Z=scZones(sc),last=B.length?B[B.leng
    ${sc.lesson?`<div class="vnote">오늘의 한 가지: ${esc(sc.lesson)}</div>`:''}
    <div class="row" style="gap:10px;margin-top:6px;font-size:12.5px"><label><input type="checkbox" data-scinv="${esc(x.id)}" ${man.inv?'checked':''}> 무효화 났음(직접 확인)</label>${String(x.id).startsWith('b')?'':`<button class="btn sm" data-scdel="${esc(x.id)}">지우기</button>`}</div>`}}
 /* 기계 시나리오(큰 틀까지): 자리 고르기는 빼고 — 큰 틀 · 지금 위치 · 프레임 방향 · 근거 선 값과 겹침 */
-async function mcBars(tf,limit){const j=await getJSON(`${GATE}candlesticks?contract=BTC_USDT&interval=${tf}&limit=${limit}`);
+function mcC(){const v=($('#mcC')&&$('#mcC').value)||'BTC_USDT';return v}
+async function mcBars(tf,limit){const j=await getJSON(`${GATE}candlesticks?contract=${encodeURIComponent(mcC())}&interval=${tf}&limit=${limit}`);
   return j.map(k=>({time:+k.t,open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v})).sort((a,b)=>a.time-b.time)}
 async function machScen(){
   const [W,D,H4,H1]=await Promise.all([mcBars('7d',300),mcBars('1d',1000),mcBars('4h',1000),mcBars('1h',1000)]);
@@ -3042,12 +3043,13 @@ async function machScen(){
   const L=[{n:'날봉 녹색선(SAFE)',p:Dd.safe},{n:'날봉 칼만선'+(Dd.kg?'(초록)':'(빨강)'),p:Dd.kal},{n:'날봉 7선',p:sma(Dc,7)},{n:'날봉 200이평',p:ema(Dc,200)},
     {n:'4H 녹색선(SAFE)',p:D4.safe},{n:'4H 칼만선'+(D4.kg?'(초록)':'(빨강)'),p:D4.kal},{n:'4H 200이평',p:ema(H4,200)},{n:'1H 200이평',p:ema(H1,200)}];
   if(W&&W.length>200)L.push({n:'주봉 200이평(SMA)',p:sma(W.slice(0,-1),200)});
+  [[0.5,'피보 0.5'],[0.618,'피보 0.618'],[0.786,'피보 0.786']].forEach(([r,n])=>L.push({n:n+'(참고)',p:box.hi-(box.hi-box.lo)*r,fib:1}));
   if(Wd)L.push({n:'주봉 녹색선(SAFE)',p:Wd.safe});
   const LL=L.filter(x=>isFinite(x.p)).map(x=>({...x,d:(x.p/last-1)*100})).sort((a,b)=>b.p-a.p);
-  const ov=[];for(let a=0;a<LL.length;a++)for(let b=a+1;b<LL.length;b++)if(Math.abs(LL[a].p/LL[b].p-1)<=0.015&&LL[a].n.slice(0,2)!==LL[b].n.slice(0,2))ov.push([LL[a],LL[b]]);
+  const ov=[];for(let a=0;a<LL.length;a++)for(let b=a+1;b<LL.length;b++)if(!LL[a].fib&&!LL[b].fib&&Math.abs(LL[a].p/LL[b].p-1)<=0.015&&LL[a].n.slice(0,2)!==LL[b].n.slice(0,2))ov.push([LL[a],LL[b]]);
   const low5=Math.min(...H1.slice(-120).map(b=>b.low));
   const r4=H4.slice(-180).map((b,i,a)=>i?Math.abs(Math.log(b.close/a[i-1].close)):0).slice(1).sort((x,y)=>x-y),mv4=r4[Math.floor(r4.length/2)]||0.01;
-  return{t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,H4,low5,mv4}}
+  return{c:mcC(),t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,H4,low5,mv4}}
 function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*1000).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'});
   const fr=(n,x)=>x?`<div class="stat"><small>${n}</small><b class="${x.d==='상승'?'ok':x.d==='하락'?'bad':'warn'}">${x.d}</b><span class="mut" style="font-size:12px;display:block">녹색선 ${f(x.safe)} ${M.last>=x.safe?'위':'아래'} · 칼만 ${x.kg?'초록':'빨강'}</span></div>`:'';
   return`<div class="kline"><small>큰 틀</small><b>${f(M.box.lo)} ~ ${f(M.box.hi)} 박스</b><span class="mut">최근 30일 최저점(${dt(M.box.tlo)}) → 그 뒤 최고점(${dt(M.box.thi)})</span></div>
@@ -3113,13 +3115,14 @@ function machPlanHTML(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString(
   <div class="mut" style="font-size:12px;margin:4px 0 6px">굵은 노란선 = 먼저 닿을 쪽(가까운 쪽) · 흰 점선 = 그다음 · 회색 점선 = 돌파·이탈 · 빨간 띠 = 위 저항(겹친 선) · 초록 점선 = 아래 첫 지지 · 노란 점선 상자 = 큰 틀 박스. 경로 길이(시간)는 최근 4시간봉 평균 움직임으로 어림한 것이에요.</div>
   ${PL.P.map(p=>`<div class="kline ${p.rank==='높음'?'warn':''}"><small>${p.id} · ${p.rank}</small><b>${esc(p.name)}</b><span style="width:100%">조건: ${esc(p.trig)}</span><span style="width:100%">대응: ${esc(p.act)} · 무효화: ${esc(p.inv)}${p.to?` · 다음 목표 ${f(p.to.p)} (${esc(p.to.why)})`:''}</span></div>`).join('')}
   <div class="vnote"><b>과거 시험(BTC 2025-02~2026-11, 651일, 그날까지 자료만 사용)</b><br>
+  · 박스 피보 되돌림 롱 반응: 0.618 35% · 0.5 30% · 0.786 29% · 0.382 22% — 아무 가격 31%. 0.618만 조금 높지만 우연 범위예요(참고 선으로만 표시).<br>
   · 먼저 닿는 쪽: '가까운 쪽 먼저'가 79%였지만, 이건 실력이 아니라 거리 계산이에요 — 가격이 아무렇게나 움직여도(무작위 걸음) 77%가 나와요. 그래서 등급 대신 <b>거리로 계산한 기본 확률</b>을 보여 줘요. (프레임 정렬로 고른 방향은 44%로 오히려 나빠서 버렸어요)<br>
   · 위 저항(겹친 선)에서 숏 반응(3% 먼저 vs 1% 위로 뚫림): 34~36% — 같은 거리 아무 가격 38%와 같아요. <b>겹친 선이라고 더 잘 막히지 않았어요.</b><br>
   · 박스 하단 롱 반응: 31% — 아무 가격 32%와 같아요.<br>
   → 이 그림은 '어디까지 갈 수 있나 / 무엇을 기다리나'를 보여 주는 지도이고, 자리에서의 반응 확률은 아직 예측하지 못해요.</div>`}
 
 async function renderMach(){const box=$('#mcBox');if(!box)return;box.innerHTML='<div class="mut">계산 중…</div>';
-  try{const M=await machScen();MC=M;box.innerHTML=machHTML(M);const H=store.get('machLog',[]);if(!H.length||M.t-H[H.length-1].t>6*3600){const PL=machPlan(M);H.push({t:M.t,last:M.last,box:M.box,where:M.where,D:M.Dd.d,H4:M.D4.d,score:PL.score,R1:PL.R1,S1:PL.S1,P:PL.P.map(q=>({id:q.id,rank:q.rank,path:q.path.map(Math.round)}))});store.set('machLog',H.slice(-200))}}
+  try{const M=await machScen();MC=M;box.innerHTML=machHTML(M);const H=store.get('machLog',[]);if(M.c==='BTC_USDT'&&(!H.length||M.t-H[H.length-1].t>6*3600)){const PL=machPlan(M);H.push({t:M.t,last:M.last,box:M.box,where:M.where,D:M.Dd.d,H4:M.D4.d,score:PL.score,R1:PL.R1,S1:PL.S1,P:PL.P.map(q=>({id:q.id,rank:q.rank,path:q.path.map(Math.round)}))});store.set('machLog',H.slice(-200))}}
   catch(e){box.innerHTML=`<div class="bad">계산 못 했어요: ${esc(e.message||e)}</div>`}}
 
 async function renderScen(){const box=$('#scNow');if(!box)return;renderMach();await scLoadBot();const L=scAll();
@@ -3134,11 +3137,11 @@ async function renderScen(){const box=$('#scNow');if(!box)return;renderMach();aw
   $('#scStats').innerHTML=[['시나리오',`${L.length}개 · 자리 ${tot}개`],['도착한 자리',`${arr}/${tot}`],['도착 뒤 반응',arr?`성공 ${ok} · 실패 ${bad} · 나머지 ${arr-ok-bad}`:'아직 없음'],['먼저 닿은 자리의 반응',firstN?`${firstOk}/${firstN} 성공`:'아직 없음']].map(([k,v])=>`<div class="stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
   $('#scList').innerHTML=rows.join('')||'<div class="mut">지난 시나리오가 쌓이면 여기에 결과가 붙어요.</div>';
   buildScen();paintOverlay()}
-function buildScen(){scenItems=[];if(!S.bars||!S.bars.length||S.contract!=='BTC_USDT'||!store.get('scenShow',false))return;
-  if(MC&&store.get('machShow',true)){try{const PL=machPlan(MC),mv=MC.mv4||0.01,col={높음:'#f0b429',중간:'#e7eaf0',낮음:'#6b7280'};
+function buildScen(){scenItems=[];if(!S.bars||!S.bars.length||!store.get('scenShow',false))return;
+  if(MC&&store.get('machShow',true)&&(MC.c||'BTC_USDT')===S.contract){try{const PL=machPlan(MC),mv=MC.mv4||0.01,col={높음:'#f0b429',중간:'#e7eaf0',낮음:'#6b7280'};
     for(const q of PL.P){let t=MC.t,pts=[[S.bars[S.bars.length-1].time,q.path[0]]];for(let k=1;k<q.path.length;k++){const d=Math.abs(Math.log(q.path[k]/q.path[k-1]));t+=Math.max(2,Math.round(d/mv*0.8))*14400;pts.push([t,q.path[k]])}
       scenItems.push({k:'path',pts,c:col[q.rank],w:q.rank==='높음'?2.4:1.2,dash:q.rank==='높음'?[]:[6,4],label:`기계 ${q.id}`})}
-    scenItems.push({k:'box',t0:floorBar(MC.box.tlo),t1:null,top:MC.box.hi,bot:MC.box.lo,fill:'rgba(240,180,41,.03)',stroke:'#f0b429',dash:[3,4],label:'기계 큰 틀 박스',lc:'#f0b429'})}catch(e){}}const L=scAll();if(!L.length)return;const x=L[L.length-1];
+    scenItems.push({k:'box',t0:floorBar(MC.box.tlo),t1:null,top:MC.box.hi,bot:MC.box.lo,fill:'rgba(240,180,41,.03)',stroke:'#f0b429',dash:[3,4],label:'기계 큰 틀 박스',lc:'#f0b429'})}catch(e){}}if(S.contract!=='BTC_USDT')return;const L=scAll();if(!L.length)return;const x=L[L.length-1];
   for(const z of scZones(x.sc)){const Lg=z.side==='롱',col=Lg?'#2fbf71':'#ff6b6b';scenItems.push({k:'box',t0:floorBar(Math.floor(x.t)),t1:null,top:z.hi,bot:z.lo,fill:Lg?'rgba(47,191,113,.08)':'rgba(255,107,107,.08)',stroke:col,dash:[2,4],label:`[시나리오 ${z.n}] ${z.side||''} ${fmtP(z.lo)}~${fmtP(z.hi)}`,lc:col})}}
 $('#scPrev').addEventListener('click',()=>{const sc=scParse($('#scRaw').value),Z=scZones(sc);
   $('#scPreview').innerHTML=Z.length?`<div class="mut" style="font-size:12.5px">읽은 결과 — 큰 틀: ${sc.box?Math.round(sc.box.lo/1000)+'~'+Math.round(sc.box.hi/1000)+'K':'없음'} · 지금: ${sc.now?esc(sc.now.txt)+' '+(sc.now.side||'')+' '+(sc.now.odds||[]).join(':'):'없음'}</div>`+Z.map(z=>`<div class="kline"><small>${esc(z.n)}</small><b style="color:${z.side==='롱'?'#2fbf71':'#ff6b6b'}">${esc(z.side||'방향?')} ${Math.round(z.lo).toLocaleString()} ~ ${Math.round(z.hi).toLocaleString()}</b><span class="mut">${esc(z.txt)}</span></div>`).join(''):'<div class="bad">자리를 못 읽었어요. "시나리오 A", "- 자리: 51K ~ 52K", "- 1차: 44K → 롱" 같은 줄이 있어야 해요.</div>'});
@@ -3146,8 +3149,8 @@ $('#scSave').addEventListener('click',()=>{const raw=$('#scRaw').value.trim();if
   const tv=$('#scTime').value,t=tv?Math.floor(new Date(tv).getTime()/1000):Math.floor(Date.now()/1000);const L=store.get('scen',[]);L.push({id:'p'+t+'_'+raw.length,t,raw,src:'붙여넣기'});store.set('scen',L);
   $('#scRaw').value='';$('#scPreview').innerHTML='';$('#scAddBox').open=false;toast('시나리오를 저장했어요');renderScen()});
 $('#scReload').addEventListener('click',()=>{SC.bars=null;renderScen()});
-$('#mcRun').addEventListener('click',renderMach);
-$('#scChart').addEventListener('click',()=>{store.set('scenShow',true);setMarket('coin');setContract('BTC_USDT');showPage('terminal');const b=$('#ivs button[data-iv="4h"]');if(b)b.click();
+$('#mcRun').addEventListener('click',renderMach);$('#mcC').addEventListener('change',renderMach);
+$('#scChart').addEventListener('click',()=>{store.set('scenShow',true);setMarket('coin');setContract(mcC());showPage('terminal');const b=$('#ivs button[data-iv="4h"]');if(b)b.click();
   setTimeout(()=>{if(chart){const T=chart.timeScale();T.applyOptions({rightOffset:45});T.setVisibleLogicalRange({from:(S.bars.length||200)-120,to:(S.bars.length||200)+45})}buildScen();paintOverlay()},1800)});
 document.addEventListener('click',e=>{const d=e.target.closest('[data-scdel]');if(d){if(!confirm('이 시나리오를 지울까요?'))return;store.set('scen',store.get('scen',[]).filter(x=>x.id!==d.dataset.scdel));renderScen()}});
 document.addEventListener('change',e=>{const c=e.target.closest('[data-scinv]');if(c){const M=store.get('scenMan',{});M[c.dataset.scinv]={...(M[c.dataset.scinv]||{}),inv:c.checked};store.set('scenMan',M)}});
