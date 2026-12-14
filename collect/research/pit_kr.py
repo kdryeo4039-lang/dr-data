@@ -31,7 +31,8 @@ def one(d):
     return rows
 
 if __name__ == "__main__":
-    y0 = int(sys.argv[1]); y1 = int(sys.argv[2]) if len(sys.argv) > 2 else y0
+    A = [a for a in sys.argv[1:] if not a.startswith("--")]
+    y0 = int(A[0]); y1 = int(A[1]) if len(A) > 1 else y0
     if "--probe" in sys.argv:
         for s in ("20050103", "20211001", "20261211"):
             o = stock.get_market_ohlcv_by_ticker(s, market="KOSPI"); print("probe", s, len(o), list(o.columns)[:8], flush=True)
