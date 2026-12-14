@@ -3103,7 +3103,7 @@ function machFinal(M){if(!M.lv||!M.lv.C)return null;const C=M.lv.C,c0=mcC().repl
   const fam=n=>n.startsWith('전 고점')?'전고점':n.startsWith('주봉 저점')?'주봉저점':n.split(' ')[0];
   const S=L.slice().sort((a,b)=>a.p-b.p),G=[];for(const x of S){const g=G[G.length-1];if(g&&x.p/g.lo-1<=0.03){g.it.push(x);g.hi=x.p}else G.push({lo:x.p,hi:x.p,it:[x]})}
   G.forEach(g=>g.k=new Set(g.it.map(x=>fam(x.n))).size);
-  const Z=G.filter(g=>g.k>=2).sort((a,b)=>b.k-a.k||b.lo-a.lo).slice(0,3).sort((a,b)=>b.lo-a.lo);
+  const Z=G.filter(g=>g.k>=2).sort((a,b)=>b.k-a.k||b.lo-a.lo).slice(0,4).sort((a,b)=>b.lo-a.lo);
   const show=S.filter(x=>!/^주봉 저점/.test(x.n)||Z.some(g=>g.it.includes(x))).reverse();
   return{type,L:show,Z,fam}}
 function machFinalHTML(M){const F=machFinal(M);if(!F)return'';const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':Math.round(v).toLocaleString();
