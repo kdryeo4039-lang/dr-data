@@ -1,51 +1,51 @@
-"""그때의 주도주 시험용 — 한국 전 종목 일별 시세(폐지 종목 포함, 그날 상장돼 있던 전부).
-자료: 한국거래소(pykrx). 출력: /tmp/pit_kr_{년}.csv.gz
-열: date,code,name,mkt,open,high,low,close,vol,value,mcap,shares
-사용: python pit_kr.py 2005 [2007]   (시작~끝 연도, 끝 포함)"""
-import sys, time, gzip, csv, datetime as dt
-from pykrx import stock
+"""그때의 주도주 시험용 — 한국 전 종목 일봉(2005~, 상장폐지 종목 포함).
+종목: 지금 상장 보통주(FDR 'KRX') + 2005년 이후 상장폐지 주권(FDR 'KRX-DELISTING'). 스팩·우선주 제외.
+시세: 네이버 siseJson(수정주가, 폐지 종목도 마지막 거래일까지).
+사용: python pit_kr.py SHARD NSHARD  → /tmp/pit_kr_{SHARD}.csv.gz  (code,name,mkt,delist,date,o,h,l,c,v)"""
+import sys, time, gzip, csv, re, ast, requests, os
+import FinanceDataReader as fdr
+H = {"User-Agent": "Mozilla/5.0"}
 
-def days(y0, y1):
-    d = dt.date(y0, 1, 1); end = min(dt.date(y1, 12, 31), dt.date.today())
-    while d <= end:
-        if d.weekday() < 5: yield d
-        d += dt.timedelta(days=1)
+def universe():
+    a = fdr.StockListing("KRX")
+    cur = [(r["Code"], r["Name"], r["Market"], "") for _, r in a.iterrows()
+           if str(r["Code"]).endswith("0") and "스팩" not in str(r["Name"]) and r["Market"] in ("KOSPI", "KOSDAQ", "KOSDAQ GLOBAL")]
+    d = fdr.StockListing("KRX-DELISTING")
+    d = d[(d["SecuGroup"] == "주권") & (d["DelistingDate"] >= "2005-01-01")]
+    dl = [(r["Symbol"], r["Name"], r["Market"], str(r["DelistingDate"])[:10]) for _, r in d.iterrows()
+          if str(r["Symbol"]).endswith("0") and "스팩" not in str(r["Name"])]
+    seen = set(); out = []
+    for x in cur + dl:
+        if x[0] in seen: continue
+        seen.add(x[0]); out.append(x)
+    return sorted(out)
 
-def one(d):
-    s = d.strftime("%Y%m%d"); rows = []
-    for mkt in ("KOSPI", "KOSDAQ"):
-        for k in range(3):
-            try:
-                o = stock.get_market_ohlcv_by_ticker(s, market=mkt)
-                c = stock.get_market_cap_by_ticker(s, market=mkt)
-                break
-            except Exception as e:
-                print("retry", s, mkt, e, flush=True); time.sleep(3 + 5 * k)
-        else:
-            return None
-        if o is None or len(o) == 0 or float(o["거래량"].sum()) == 0: continue   # 휴장일
-        for code, r in o.iterrows():
-            cc = c.loc[code] if code in c.index else None
-            rows.append([d.isoformat(), code, "", mkt, r["시가"], r["고가"], r["저가"], r["종가"], r["거래량"],
-                         r.get("거래대금", ""), cc["시가총액"] if cc is not None else "", cc["상장주식수"] if cc is not None else ""])
-    return rows
+def bars(code):
+    for k in range(3):
+        try:
+            r = requests.get("https://api.finance.naver.com/siseJson.naver", headers=H, timeout=30,
+                             params={"symbol": code, "requestType": 1, "startTime": "20050101", "endTime": "20261231", "timeframe": "day"})
+            t = r.text.strip()
+            if not t: return []
+            rows = ast.literal_eval(re.sub(r"\s+", " ", t))
+            return [x[:6] for x in rows[1:] if x and str(x[0]).isdigit()]
+        except Exception as e:
+            print("retry", code, repr(e)[:80], flush=True); time.sleep(2 + 3 * k)
+    return None
 
 if __name__ == "__main__":
-    A = [a for a in sys.argv[1:] if not a.startswith("--")]
-    y0 = int(A[0]); y1 = int(A[1]) if len(A) > 1 else y0
-    if "--probe" in sys.argv:
-        for s in ("20050103", "20211001", "20261211"):
-            o = stock.get_market_ohlcv_by_ticker(s, market="KOSPI"); print("probe", s, len(o), list(o.columns)[:8], flush=True)
-        sys.exit(0)
-    out = f"/tmp/pit_kr_{y0}" + (f"_{y1}" if y1 != y0 else "") + ".csv.gz"
-    n = 0; t0 = time.time()
+    sh, ns = int(sys.argv[1]), int(sys.argv[2])
+    U = universe(); my = [u for i, u in enumerate(U) if i % ns == sh]
+    print("전체", len(U), "이 조각", len(my), flush=True)
+    out = f"/tmp/pit_kr_{sh}.csv.gz"; ok = fail = 0; t0 = time.time()
     with gzip.open(out, "wt", newline="") as f:
-        w = csv.writer(f); w.writerow(["date","code","name","mkt","open","high","low","close","vol","value","mcap","shares"])
-        for d in days(y0, y1):
-            r = one(d)
-            if r is None: print("FAIL", d, flush=True); continue
-            if r: w.writerows(r); n += 1
-            if n % 50 == 0 and r: print(d, n, "일", f"{time.time()-t0:.0f}s", flush=True)
-    # 이름은 마지막 날짜 기준 한 번만(폐지 종목은 빈칸) — 분석엔 코드만 씀
-    print("done", out, n, "거래일", flush=True)
-    import os; open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a").write(f"file={out}\n")
+        w = csv.writer(f); w.writerow(["code","name","mkt","delist","date","o","h","l","c","v"])
+        for i, (code, name, mkt, dl) in enumerate(my):
+            b = bars(code)
+            if b is None: fail += 1; continue
+            for x in b: w.writerow([code, name, mkt, dl] + list(x))
+            ok += 1
+            if i % 100 == 0: print(i, code, name, len(b), f"{time.time()-t0:.0f}s", flush=True)
+            time.sleep(0.15)
+    print("done", out, "성공", ok, "실패", fail, flush=True)
+    open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a").write(f"file={out}\n")
