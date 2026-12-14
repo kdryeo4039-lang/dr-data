@@ -1,0 +1,41 @@
+name: pit-kr
+# 그때의 주도주 시험용: 한국 전 종목 일별 시세(폐지 포함) 2005~ → 릴리스 'pit-kr' (수동 실행)
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: "자료원 확인만 (true/false)"
+        default: "false"
+permissions:
+  contents: write
+jobs:
+  probe:
+    if: ${{ github.event.inputs.probe == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install pykrx pandas
+      - run: python collect/research/pit_kr.py 2005 --probe
+  get:
+    if: ${{ github.event.inputs.probe != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        y: ["2005 2006","2007 2008","2009 2010","2011 2012","2013 2014","2015 2016","2017 2018","2019 2020","2021 2022","2023 2024","2025 2026"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install pykrx pandas
+      - id: m
+        run: python collect/research/pit_kr.py ${{ matrix.y }}
+      - name: 릴리스에 올리기
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh release view pit-kr >/dev/null 2>&1 || gh release create pit-kr --title "한국 전 종목 일별(폐지 포함)" --notes "그때의 주도주 시험용. 한국거래소 자료. date,code,mkt,OHLC,vol,value,mcap,shares" || true
+          gh release upload pit-kr "${{ steps.m.outputs.file }}" --clobber
