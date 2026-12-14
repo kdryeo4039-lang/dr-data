@@ -3078,7 +3078,7 @@ async function machScen(){
       const fd=t=>new Date(t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'});
       for(let i=4;i<Wk.length-4;i++){const w=Wk.slice(i-4,i+5);if(Wk[i].low===Math.min(...w.map(b=>b.low))&&Wk[i].low<A*0.7)C.push({p:Wk[i].low,n:'주봉 저점 '+fd(Wk[i].time)})}
       C.sort((x,y)=>x.p-y.p);const G=[];for(const c of C){const g=G[G.length-1];if(g&&c.p/g.lo-1<=0.03){g.it.push(c);g.hi=c.p}else G.push({lo:c.p,hi:c.p,it:[c]})}
-      lv={A,Bl,B2:B2?B2.low:null,B2t:B2?fd(B2.time):null,At:fd(Wk[ai].time),Bt:fd(lo0.time),G:G.filter(g=>new Set(g.it.map(x=>x.n.split(' ')[0])).size>=2).sort((x,y)=>y.it.length-x.it.length).slice(0,6).sort((x,y)=>y.lo-x.lo)}}}catch(e){}
+      lv={C,A,Bl,B2:B2?B2.low:null,B2t:B2?fd(B2.time):null,At:fd(Wk[ai].time),Bt:fd(lo0.time),G:G.filter(g=>new Set(g.it.map(x=>x.n.split(' ')[0])).size>=2).sort((x,y)=>y.it.length-x.it.length).slice(0,6).sort((x,y)=>y.lo-x.lo)}}}catch(e){}
   // 과거 큰 하락으로 본 바닥 구간(모든 종목): 주봉에서 고점 대비 th 넘게 빠진 하락들
   let dds=null;try{const Wk=W.slice(0,-1),th=/^(NAS100|SPX500|QQQ)_|^(GSPC|NDX|SPY|QQQ)$/.test(mcC().replace(/^(kr|us):/,''))?0.2:0.3;const ev=[];let pk=Wk[0],tr=null,st='up';
     for(const b of Wk){if(st==='up'){if(b.high>pk.high)pk=b;else if(b.low<pk.high*(1-th)){st='dn';tr=b}}else{if(b.low<tr.low)tr=b;else if(b.high>tr.low*(1+th)){ev.push({pk:pk.high,pt:pk.time,tr:tr.low,tt:tr.time,dd:tr.low/pk.high-1});st='up';pk=b}}}
@@ -3091,11 +3091,38 @@ async function machScen(){
   const big=piv.filter(x=>Math.abs(x.p/last-1)<0.3);for(let v=Math.ceil(last*0.75/stp)*stp;v<=last*1.3;v+=stp)big.push({p:v,k:'둥근 숫자'});
   const bigDn=big.filter(x=>x.p<last).sort((a,b)=>b.p-a.p).slice(0,4),bigUp=big.filter(x=>x.p>last).sort((a,b)=>a.p-b.p).slice(0,4);
   return{c:mcC(),name,dd,t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,bigDn,bigUp,cyc,lv,dds,sib,wsrc:W.long||null,H4:DB,barSec:H4?14400:86400,barLbl:H4?'4시간봉':'일봉',low5,mv4}}
+function machFinal(M){if(!M.lv||!M.lv.C)return null;const C=M.lv.C,c0=mcC().replace(/^(kr|us):/,'').replace(/_USDT$/,'');
+  const type=M.cyc?'coin':/^(NAS100|SPX500|QQQ|NDX|GSPC|SPY|KS11)$/.test(c0)?'index':/^(SAMSUNG|SKHYNIX|005930|000660)$/.test(c0)?'memory':'stock';
+  const pick=(re,lab)=>C.filter(x=>re.test(x.n)).map(x=>({n:lab?lab+(x.n.match(/\d.*$/)||[''])[0]:x.n,p:x.p}));
+  let L=[];
+  if(type==='coin')L=[...pick(/^사이클/),...pick(/^로그 피보 0\.(5|618)$/),...pick(/^피보 0\.(75|786)$/),...pick(/^주봉 저점/)];
+  else if(type==='index')L=[...pick(/^전 고점/),...pick(/^고점 −/),...pick(/^피보② 0\.(5|618)$/),...pick(/^로그 피보② 0\.(382|5)$/)];
+  else L=[...pick(/^피보② 0\.(5|618)$/),...pick(/^로그 피보② 0\.(382|5)$/),...pick(/^전 고점/),...pick(/^주봉 저점/)];
+  if(M.dds&&!M.cyc)L.push({n:'과거 큰 하락 중간 '+(M.dds.md*100).toFixed(0)+'%',p:M.dds.zone[1]},{n:'과거 큰 하락 최대 '+(M.dds.mn*100).toFixed(0)+'%',p:M.dds.zone[2]});
+  L=L.filter(x=>x.p&&x.p<M.lv.A*0.8);if(L.length<3)return null;   // 최종 뷰 = 고점에서 20% 넘게 아래(지금가와 무관)
+  const fam=n=>n.startsWith('전 고점')?'전고점':n.startsWith('주봉 저점')?'주봉저점':n.split(' ')[0];
+  const S=L.slice().sort((a,b)=>a.p-b.p),G=[];for(const x of S){const g=G[G.length-1];if(g&&x.p/g.lo-1<=0.03){g.it.push(x);g.hi=x.p}else G.push({lo:x.p,hi:x.p,it:[x]})}
+  G.forEach(g=>g.k=new Set(g.it.map(x=>fam(x.n))).size);
+  const Z=G.filter(g=>g.k>=2).sort((a,b)=>b.k-a.k||b.lo-a.lo).slice(0,3).sort((a,b)=>b.lo-a.lo);
+  const show=S.filter(x=>!/^주봉 저점/.test(x.n)||Z.some(g=>g.it.includes(x))).reverse();
+  return{type,L:show,Z,fam}}
+function machFinalHTML(M){const F=machFinal(M);if(!F)return'';const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':Math.round(v).toLocaleString();
+  const TN={coin:'코인(사이클)',index:'지수(계단식)',memory:'메모리 반도체(사이클 + 코스피·반도체 지수)',stock:'개별주'}[F.type];
+  const zl=g=>`${K(g.lo)}${g.hi>g.lo*1.005?'~'+K(g.hi):''}`;
+  const head=F.Z.length?F.Z.map((g,i)=>`<b style="font-size:15px">${zl(g)}</b> <span class="mut">(${g.k}가지 겹침)</span>`).join(' · '):'<span class="mut">2가지 이상 겹치는 곳 없음</span>';
+  return`<div style="border:1px solid var(--line,#2a2f3a);border-radius:10px;padding:10px 12px;margin:0 0 10px">
+   <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>장기 최종 뷰 — ${esc(TN)} 방식</b><span class="mut" style="font-size:12px">몇 년 주봉에서 정해진 방법들을 계산하고, 3% 안에 모이는 곳을 고름</span></div>
+   <div style="margin:6px 0 8px;font-size:14px">최종 뷰(고점에서 크게 빠질 때 바닥 후보): ${head}${M.cyc&&F.Z.some(g=>M.cyc.low<=g.hi*1.03)?' <span class="ok">— 이번 최저 '+K(M.cyc.low)+'로 이미 도달</span>':''}</div>
+   <table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="mut"><td style="padding:3px 4px">방법</td><td style="text-align:right;padding:3px 4px">값</td>${F.Z.map(g=>`<td style="text-align:center;padding:3px 4px">${zl(g)}</td>`).join('')}</tr>
+   ${F.L.map(x=>`<tr style="border-top:1px solid rgba(255,255,255,.06)"><td style="padding:3px 4px">${esc(x.n)}</td><td style="text-align:right;padding:3px 4px">${K(x.p)}</td>${F.Z.map(g=>`<td style="text-align:center;padding:3px 4px">${g.it.includes(x)?'<b style="color:#f0b429">✓</b>':''}</td>`).join('')}</tr>`).join('')}</table>
+   ${M.sib&&M.sib.length?`<div class="mut" style="font-size:12.5px;margin-top:6px">같이 볼 것: ${M.sib.map(x=>`${esc(x.n)} 고점 대비 ${x.dd.toFixed(0)}%`).join(' · ')}</div>`:''}
+   ${M.cyc?`<div class="mut" style="font-size:12.5px;margin-top:6px">바닥 시간 창(지난 사이클 363~410일): ${M.cyc.w1} ~ ${M.cyc.w2} · 이번 최저 ${K(M.cyc.low)} (${M.cyc.dd.toFixed(0)}%)</div>`:''}</div>`}
 function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString(),K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':f(v);
   let big='';
   if(M.cyc){const c=M.cyc,inZ=c.low<=c.z2&&c.low>=c.z1;big=`장기 바닥 구간 <b>${K(c.z1)} ~ ${K(c.z2)}</b> (지난 사이클 하락폭으로 계산). 이번 최저 ${K(c.low)}${inZ?' → <b>이미 그 안</b>: 장투는 모으는 구간, 단타는 박스 끝에서만':c.low>c.z2?' → 아직 그 위':' → 그 아래까지 내려감'}.`}
   else{const gs=M.lv?M.lv.G.filter(g=>g.hi<M.last*0.92).sort((a,b)=>b.it.length-a.it.length||b.lo-a.lo).slice(0,2).sort((a,b)=>b.lo-a.lo):[],z=M.dds&&M.dds.zone;
     big=(gs.length?`크게 빠질 때 바닥 후보 ${gs.map(g=>`<b>${K(g.lo)}${g.hi>g.lo*1.005?' ~ '+K(g.hi):''}</b> (${g.it.length}가지 장기 선)`).join(' · ')}`:'장기 바닥 후보는 장기 주봉 자료가 들어오면 계산돼요')+(z?` · 과거 큰 하락폭으로는 ${K(z[2])} ~ ${K(z[0])}`:'')+'.'}
+  {const F=machFinal(M);if(F&&F.Z.length)big=`최종 뷰(크게 빠질 때) <b>${F.Z.map(g=>K(g.lo)+(g.hi>g.lo*1.005?'~'+K(g.hi):'')+' ('+g.k+'가지 겹침)').join(' · ')}</b>`+(M.cyc?` — 이번 최저 ${K(M.cyc.low)}${M.cyc.low<=M.cyc.z2&&M.cyc.low>=M.cyc.z1?', 이미 그 구간 안: 장투는 모으고 단타는 박스 끝에서':''}`:'')}
   const R=PL.R1,S=PL.S1||{p:M.box.lo,why:'박스 하단'};
   const rows=[['큰 그림',big],
    ['지금',`${K(M.box.lo)} ~ ${K(M.box.hi)} 박스의 <b>${Math.round(M.pos*100)}%</b> — ${M.where}${M.where==='박스 가운데'?' → <b>관망</b>':''}`],
@@ -3105,7 +3132,7 @@ function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString()
   return`<div style="border:1px solid var(--line,#2a2f3a);border-radius:10px;padding:10px 12px;margin:2px 0 10px;background:rgba(240,180,41,.04)"><div style="font-weight:700;margin-bottom:6px">한눈에 — ${esc(M.name)}</div>${rows.map(([k,v])=>`<div style="display:flex;gap:10px;padding:4px 0;font-size:14px;line-height:1.5"><span class="mut" style="min-width:84px">${k}</span><span>${v}</span></div>`).join('')}</div>`}
 function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*1000).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'});
   const fr=(n,x)=>x?`<div class="stat"><small>${n}</small><b class="${x.d==='상승'?'ok':x.d==='하락'?'bad':'warn'}">${x.d}</b><span class="mut" style="font-size:12px;display:block">녹색선 ${f(x.safe)} ${M.last>=x.safe?'위':'아래'} · 칼만 ${x.kg?'초록':'빨강'}</span></div>`:'';
-  return`${machSummary(M)}${machPlanHTML(M)}<details style="margin-top:10px"><summary style="font-size:13.5px;font-weight:600;cursor:pointer">자세히 보기 — 프레임 방향 · 근거 선 · 장기 계산</summary><div style="margin-top:8px"><div class="mut" style="font-size:13px;margin-bottom:4px"><b>${esc(M.name)}</b>${M.dd?' · 일봉 기준(장중 자료 없음)':''}</div><div class="kline"><small>큰 틀</small><b>${f(M.box.lo)} ~ ${f(M.box.hi)} 박스</b><span class="mut">최근 30일 최저점(${dt(M.box.tlo)}) → 그 뒤 최고점(${dt(M.box.thi)})</span></div>
+  return`${machSummary(M)}${machFinalHTML(M)}${machPlanHTML(M)}<details style="margin-top:10px"><summary style="font-size:13.5px;font-weight:600;cursor:pointer">자세히 보기 — 프레임 방향 · 근거 선 · 장기 계산</summary><div style="margin-top:8px"><div class="mut" style="font-size:13px;margin-bottom:4px"><b>${esc(M.name)}</b>${M.dd?' · 일봉 기준(장중 자료 없음)':''}</div><div class="kline"><small>큰 틀</small><b>${f(M.box.lo)} ~ ${f(M.box.hi)} 박스</b><span class="mut">최근 30일 최저점(${dt(M.box.tlo)}) → 그 뒤 최고점(${dt(M.box.thi)})</span></div>
   <div class="kline ${M.where==='박스 가운데'?'warn':''}"><small>지금 위치</small><b>${f(M.last)} · 박스의 ${Math.round(M.pos*100)}%</b><span>${M.where}${M.where==='박스 가운데'?' → 관망 구간 (강사 원칙: 박스 가운데는 흔들기, 끝에서만)':''}</span></div>
   ${M.rg?`<div class="kline"><small>날봉 국면</small><span>${esc(rgTxt(M.rg))}</span></div>`:''}
   <div class="stats" style="margin-top:6px">${fr('주봉',M.Wd)}${fr('날봉',M.Dd)}${fr('4시간봉',M.D4)}${fr('1시간봉',M.D1)}</div>
