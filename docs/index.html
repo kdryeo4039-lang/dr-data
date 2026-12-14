@@ -3081,8 +3081,10 @@ async function machScen(){
       lv={C,A,Bl,B2:B2?B2.low:null,B2t:B2?fd(B2.time):null,At:fd(Wk[ai].time),Bt:fd(lo0.time),G:G.filter(g=>new Set(g.it.map(x=>x.n.split(' ')[0])).size>=2).sort((x,y)=>y.it.length-x.it.length).slice(0,6).sort((x,y)=>y.lo-x.lo)}}}catch(e){}
   // 과거 큰 하락으로 본 바닥 구간(모든 종목): 주봉에서 고점 대비 th 넘게 빠진 하락들
   let dds=null;try{const Wk=W.slice(0,-1),th=/^(NAS100|SPX500|QQQ)_|^(GSPC|NDX|SPY|QQQ)$/.test(mcC().replace(/^(kr|us):/,''))?0.2:0.3;const ev=[];let pk=Wk[0],tr=null,st='up';
-    for(const b of Wk){if(st==='up'){if(b.high>pk.high)pk=b;else if(b.low<pk.high*(1-th)){st='dn';tr=b}}else{if(b.low<tr.low)tr=b;else if(b.high>tr.low*(1+th)){ev.push({pk:pk.high,pt:pk.time,tr:tr.low,tt:tr.time,dd:tr.low/pk.high-1});st='up';pk=b}}}
-    const cur=st==='dn'?{pk:pk.high,pt:pk.time,tr:tr.low,tt:tr.time,dd:tr.low/pk.high-1}:{pk:pk.high,pt:pk.time,tr:null,dd:Wk[Wk.length-1].close/pk.high-1};
+    let ti=Math.max(0,Wk.length-104);for(let i=ti;i<Wk.length;i++)if(Wk[i].high>Wk[ti].high)ti=i;const TOP=Wk[ti];
+    for(const b of Wk.slice(0,ti)){if(st==='up'){if(b.high>pk.high)pk=b;else if(b.low<pk.high*(1-th)){st='dn';tr=b}}else{if(b.low<tr.low)tr=b;else if(b.high>tr.low*(1+th)){ev.push({pk:pk.high,pt:pk.time,tr:tr.low,tt:tr.time,dd:tr.low/pk.high-1});st='up';pk=b}}}
+    let mlo=null;for(const b of Wk.slice(ti))if(!mlo||b.low<mlo.low)mlo=b;
+    const cur={pk:TOP.high,pt:TOP.time,tr:mlo.low<TOP.high*0.97?mlo.low:null,tt:mlo.time,dd:Wk[Wk.length-1].close/TOP.high-1};
     if(ev.length>=2){const A=ev.slice(-6),ds=A.map(e=>e.dd).sort((x,y)=>x-y),md=ds[Math.floor(ds.length/2)],days=A.map(e=>(e.tt-e.pt)/86400).sort((x,y)=>x-y);
       dds={th,ev:A,cur,md,mn:ds[0],mx:ds[ds.length-1],dmed:days[Math.floor(days.length/2)],zone:[cur.pk*(1+ds[0]),cur.pk*(1+md),cur.pk*(1+ds[ds.length-1])]}}}catch(e){}
   const ph=[];try{if(dds){const Wk=W.slice(0,-1);for(let i=4;i<Wk.length-4;i++){if(Wk[i].time>=dds.cur.pt)break;const w=Wk.slice(i-4,i+5);if(Wk[i].high===Math.max(...w.map(b=>b.high)))ph.push({p:Wk[i].high,t:Wk[i].time})}}}catch(e){}
@@ -3129,6 +3131,7 @@ function machBuyPlan(M){const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':M
    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>장기 분할 매수 계획</b><span class="mut" style="font-size:12px">고점 ${K(pk)} 기준 · ${src}</span></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">${P.map((p,i)=>`<div class="stat" style="flex:1;min-width:140px"><small>${i+1}차 (1/3) · 고점 ${(lv[i]*100).toFixed(0)}%${i===1&&snapT?' · 전 고점 '+snapT:''}</small><b>${K(p)}</b><span class="${st[i]?'ok':'mut'}" style="font-size:12px;display:block">${st[i]?'도달함':'아직 — 지금가에서 '+((p/M.last-1)*100).toFixed(0)+'%'}</span></div>`).join('')}</div>
    <div style="font-size:13px">못 채운 몫: 1차 체결 26주 뒤 그때 가격에 마저 삼. 1차도 안 오면 고점 −20%에서 전부.</div>
+   ${(!M.cyc&&M.dds&&((M.dds.cur.tr||M.last)/pk-1)<M.dds.mn)?`<div style="font-size:12.5px;margin-top:4px;color:var(--warn,#e0a040)">이번 하락(꼭대기 ${new Date(M.dds.cur.pt*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'})} 이후 최저 ${(((M.dds.cur.tr||M.last)/pk-1)*100).toFixed(0)}%)이 과거 최대 하락(${(M.dds.mn*100).toFixed(0)}%)보다 깊음 — 과거 시험에서 이 계획이 바닥을 못 담은 경우가 바로 이런 '전례 없는 폭락'이었음.</div>`:''}
    ${M.cyc?'':'<div class="mut" style="font-size:12.5px;margin-top:4px">2차는 1·2차 사이에 옛 꼭대기(전 고점)가 있으면 그 가격으로 맞춤 — 과거 14번(코인 제외)에서 3년 수익 중간값 +29% → +38.5%, 한 번에 사기(+23%)보다 나은 경우 10 → 11번.</div>'}
    <div class="mut" style="font-size:12.5px;margin-top:6px">과거 시험(큰 꼭대기 17번 — 나스닥·코스피·삼전·하닉·BTC): 이 계획이 '고점 −20%에서 한 번에 사기'보다 3년 뒤 수익이 높았던 경우 <b>13/17</b>, 중간값 +31% vs +27%. 평균 단가는 바닥보다 36% 위 vs 98% 위. 크게 이긴 건 BTC(2017 +227% vs +37%, 2021 +352% vs +63%)와 2026 폭락(손실 −11~−21% vs −30~−49%), 진 건 2020 나스닥처럼 V자로 빨리 오른 경우(+27% vs +77%). 바닥 가격을 맞히는 게 아니라 '어디서 나눠 살지'를 정하는 용도예요.</div></div>`}
 function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString(),K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':f(v);
