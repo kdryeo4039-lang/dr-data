@@ -161,9 +161,10 @@ def long_weekly():
     import yfinance as yf
     for k, t in LONG.items():
         try:
-            d = yf.download(t, period="max", interval="1wk", auto_adjust=True, progress=False).dropna(subset=["Close"])
+            d = yf.Ticker(t).history(period="max", interval="1wk", auto_adjust=True)
             if hasattr(d.columns, "levels"):
                 d.columns = d.columns.get_level_values(0)
+            d = d.dropna(subset=["Close"])
             if len(d) < 60:
                 continue
             r2 = lambda s: [round(float(x), 4) for x in s]  # noqa: E731
