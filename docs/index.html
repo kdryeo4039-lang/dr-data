@@ -3085,12 +3085,13 @@ async function machScen(){
     const cur=st==='dn'?{pk:pk.high,pt:pk.time,tr:tr.low,tt:tr.time,dd:tr.low/pk.high-1}:{pk:pk.high,pt:pk.time,tr:null,dd:Wk[Wk.length-1].close/pk.high-1};
     if(ev.length>=2){const A=ev.slice(-6),ds=A.map(e=>e.dd).sort((x,y)=>x-y),md=ds[Math.floor(ds.length/2)],days=A.map(e=>(e.tt-e.pt)/86400).sort((x,y)=>x-y);
       dds={th,ev:A,cur,md,mn:ds[0],mx:ds[ds.length-1],dmed:days[Math.floor(days.length/2)],zone:[cur.pk*(1+ds[0]),cur.pk*(1+md),cur.pk*(1+ds[ds.length-1])]}}}catch(e){}
+  const ph=[];try{if(dds){const Wk=W.slice(0,-1);for(let i=4;i<Wk.length-4;i++){if(Wk[i].time>=dds.cur.pt)break;const w=Wk.slice(i-4,i+5);if(Wk[i].high===Math.max(...w.map(b=>b.high)))ph.push({p:Wk[i].high,t:Wk[i].time})}}}catch(e){}
   let sib=null;if(/SAMSUNG|SKHYNIX|005930|000660/.test(mcC())){sib=[];for(const[k,n]of[['KS11','코스피'],['SOXX','미국 반도체(SOXX)'],['NDX','나스닥100']]){try{const j=await getJSON(DRDATA+'long/'+k+'.json?t='+Math.floor(Date.now()/3600e3));const H=j.h.slice(-104),C=j.c[j.c.length-1],P=Math.max(...H),pi=H.indexOf(P);sib.push({n,dd:(C/P-1)*100,pk:P,pt:j.d[j.d.length-104+pi]})}catch(e){}}}
   const piv=[];for(let i=4;i<Wc.length-4;i++){const w=Wc.slice(i-4,i+5);if(Wc[i].high===Math.max(...w.map(b=>b.high)))piv.push({p:Wc[i].high,t:Wc[i].time,k:'주봉 고점'});if(Wc[i].low===Math.min(...w.map(b=>b.low)))piv.push({p:Wc[i].low,t:Wc[i].time,k:'주봉 저점'})}
   const stp=(()=>{const r=last*0.1,e=Math.pow(10,Math.floor(Math.log10(r))),m=r/e;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*e})();
   const big=piv.filter(x=>Math.abs(x.p/last-1)<0.3);for(let v=Math.ceil(last*0.75/stp)*stp;v<=last*1.3;v+=stp)big.push({p:v,k:'둥근 숫자'});
   const bigDn=big.filter(x=>x.p<last).sort((a,b)=>b.p-a.p).slice(0,4),bigUp=big.filter(x=>x.p>last).sort((a,b)=>a.p-b.p).slice(0,4);
-  return{c:mcC(),name,dd,t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,bigDn,bigUp,cyc,lv,dds,sib,wsrc:W.long||null,H4:DB,barSec:H4?14400:86400,barLbl:H4?'4시간봉':'일봉',low5,mv4}}
+  return{c:mcC(),name,dd,t:Math.floor(Date.now()/1000),last,box,pos,where,Wd,Dd,D4,D1,rg,LL,ov,bigDn,bigUp,cyc,lv,dds,sib,ph,wsrc:W.long||null,H4:DB,barSec:H4?14400:86400,barLbl:H4?'4시간봉':'일봉',low5,mv4}}
 function machFinal(M){if(!M.lv||!M.lv.C)return null;const C=M.lv.C,c0=mcC().replace(/^(kr|us):/,'').replace(/_USDT$/,'');
   const type=M.cyc?'coin':/^(NAS100|SPX500|QQQ|NDX|GSPC|SPY|KS11)$/.test(c0)?'index':/^(SAMSUNG|SKHYNIX|005930|000660)$/.test(c0)?'memory':'stock';
   const pick=(re,lab)=>C.filter(x=>re.test(x.n)).map(x=>({n:lab?lab+(x.n.match(/\d.*$/)||[''])[0]:x.n,p:x.p}));
@@ -3121,11 +3122,14 @@ function machBuyPlan(M){const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':M
   if(M.cyc){pk=M.cyc.ath;const tr=-0.73;lv=[tr+0.08,tr,tr-0.08];low=M.cyc.low;src='사이클 하락폭 추세(−73%)와 ±8%p'}
   else if(M.dds){pk=M.dds.cur.pk;lv=[M.dds.md,M.dds.mn,M.dds.mn-0.10];low=M.dds.cur.tr||M.last;src='이 종목 과거 큰 하락폭의 중간·최대·최대−10%p'}
   else return'';
-  const P=lv.map(l=>pk*(1+l)),st=P.map(p=>low<=p*1.002);
+  const P=lv.map(l=>pk*(1+l));let snapT=null;
+  if(!M.cyc&&M.ph){const c=M.ph.filter(x=>x.p>=P[1]*0.97&&x.p<=P[0]*1.03).sort((a,b)=>b.p-a.p)[0];if(c){P[1]=c.p;lv[1]=c.p/pk-1;snapT=new Date(c.t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'})}}
+  const st=P.map(p=>low<=p*1.002);
   return`<div style="border:1px solid #f0b42955;border-radius:10px;padding:10px 12px;margin:0 0 10px;background:rgba(240,180,41,.05)">
    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>장기 분할 매수 계획</b><span class="mut" style="font-size:12px">고점 ${K(pk)} 기준 · ${src}</span></div>
-   <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">${P.map((p,i)=>`<div class="stat" style="flex:1;min-width:140px"><small>${i+1}차 (1/3) · 고점 ${(lv[i]*100).toFixed(0)}%</small><b>${K(p)}</b><span class="${st[i]?'ok':'mut'}" style="font-size:12px;display:block">${st[i]?'도달함':'아직 — 지금가에서 '+((p/M.last-1)*100).toFixed(0)+'%'}</span></div>`).join('')}</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">${P.map((p,i)=>`<div class="stat" style="flex:1;min-width:140px"><small>${i+1}차 (1/3) · 고점 ${(lv[i]*100).toFixed(0)}%${i===1&&snapT?' · 전 고점 '+snapT:''}</small><b>${K(p)}</b><span class="${st[i]?'ok':'mut'}" style="font-size:12px;display:block">${st[i]?'도달함':'아직 — 지금가에서 '+((p/M.last-1)*100).toFixed(0)+'%'}</span></div>`).join('')}</div>
    <div style="font-size:13px">못 채운 몫: 1차 체결 26주 뒤 그때 가격에 마저 삼. 1차도 안 오면 고점 −20%에서 전부.</div>
+   ${M.cyc?'':'<div class="mut" style="font-size:12.5px;margin-top:4px">2차는 1·2차 사이에 옛 꼭대기(전 고점)가 있으면 그 가격으로 맞춤 — 과거 14번(코인 제외)에서 3년 수익 중간값 +29% → +38.5%, 한 번에 사기(+23%)보다 나은 경우 10 → 11번.</div>'}
    <div class="mut" style="font-size:12.5px;margin-top:6px">과거 시험(큰 꼭대기 17번 — 나스닥·코스피·삼전·하닉·BTC): 이 계획이 '고점 −20%에서 한 번에 사기'보다 3년 뒤 수익이 높았던 경우 <b>13/17</b>, 중간값 +31% vs +27%. 평균 단가는 바닥보다 36% 위 vs 98% 위. 크게 이긴 건 BTC(2017 +227% vs +37%, 2021 +352% vs +63%)와 2026 폭락(손실 −11~−21% vs −30~−49%), 진 건 2020 나스닥처럼 V자로 빨리 오른 경우(+27% vs +77%). 바닥 가격을 맞히는 게 아니라 '어디서 나눠 살지'를 정하는 용도예요.</div></div>`}
 function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString(),K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':f(v);
   let big='';
@@ -3133,6 +3137,7 @@ function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString()
   else{const gs=M.lv?M.lv.G.filter(g=>g.hi<M.last*0.92).sort((a,b)=>b.it.length-a.it.length||b.lo-a.lo).slice(0,2).sort((a,b)=>b.lo-a.lo):[],z=M.dds&&M.dds.zone;
     big=(gs.length?`크게 빠질 때 바닥 후보 ${gs.map(g=>`<b>${K(g.lo)}${g.hi>g.lo*1.005?' ~ '+K(g.hi):''}</b> (${g.it.length}가지 장기 선)`).join(' · ')}`:'장기 바닥 후보는 장기 주봉 자료가 들어오면 계산돼요')+(z?` · 과거 큰 하락폭으로는 ${K(z[2])} ~ ${K(z[0])}`:'')+'.'}
   {let pk,lv;if(M.cyc){pk=M.cyc.ath;lv=[-0.65,-0.73,-0.81]}else if(M.dds){pk=M.dds.cur.pk;lv=[M.dds.md,M.dds.mn,M.dds.mn-0.1]}
+   if(pk&&!M.cyc&&M.ph){const P0=pk*(1+lv[0]),P1=pk*(1+lv[1]),c=M.ph.filter(x=>x.p>=P1*0.97&&x.p<=P0*1.03).sort((a,b)=>b.p-a.p)[0];if(c)lv[1]=c.p/pk-1}
    if(pk){big=`장기 분할 매수 1차 <b>${K(pk*(1+lv[0]))}</b> · 2차 <b>${K(pk*(1+lv[1]))}</b> · 3차 <b>${K(pk*(1+lv[2]))}</b> <span class="mut">(바닥 맞히기 아님 — 나눠 살 자리)</span>`}}
   if(false){const F=machFinal(M);if(F&&F.Z.length)big=`최종 뷰(크게 빠질 때) <b>${F.Z.map(g=>K(g.lo)+(g.hi>g.lo*1.005?'~'+K(g.hi):'')+' ('+g.k+'가지 겹침)').join(' · ')}</b>`+(M.cyc?` — 이번 최저 ${K(M.cyc.low)}${M.cyc.low<=M.cyc.z2&&M.cyc.low>=M.cyc.z1?', 이미 그 구간 안: 장투는 모으고 단타는 박스 끝에서':''}`:'')}
   const R=PL.R1,S=PL.S1||{p:M.box.lo,why:'박스 하단'};
