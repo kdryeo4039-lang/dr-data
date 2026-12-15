@@ -13,6 +13,7 @@
   TG_MATCH   : 글에 이 정규식이 있어야 전달 (기본 '종합\\s*분석')
   TG_BOT_TOKEN, TG_CHAT : 문제 생겼을 때 봇으로 나에게 알림 (봇 토큰은 Cloudflare에 넣은 것과 같은 값)
   DRLAB_TOKEN : (선택) 비공개 저장소 dr-lab 쓰기 전용 토큰 → 강사 글(TG_FROM) 전부를 dr-lab posts/YYYY-MM/YYYY-MM-DD.jsonl 에 저장
+지연 측정: 넘긴 글마다 '글→전달', '글→봇 답장'(분)을 로그(숫자만)와 posts/ 줄(lag_*, fwd_kst)에 남김.
 상태: relay_state/last.json (actions/cache로 보관 — 글 번호만, 글 내용은 절대 넣지 않음: 공개 저장소 캐시)
 
 12/15 (2번 채팅, 동령 승인): 종합분석 외에 짧은 '도착 알림'("단기 지지구간 들어왔네요")도 봇에 넘김.
@@ -96,6 +97,23 @@ def save_posts(rows):
     return True
 
 
+async def measure(client, bot, out, posted, wait=45):
+    """봇 답장을 최대 wait초 기다려 지연(분)을 잼. 첫 답(받음)과 창 안의 마지막 답(자리 등록·도착 알림)을 둘 다 남김."""
+    fwd_min = (out.date - posted).total_seconds() / 60
+    first = lastr = None
+    for _ in range(wait // 5):
+        await asyncio.sleep(5)
+        rs = [r for r in await client.get_messages(bot, limit=10) if r.id > out.id and not r.out]
+        if rs:
+            first = min(rs, key=lambda r: r.id).date
+            lastr = max(rs, key=lambda r: r.id).date
+            if (lastr - out.date).total_seconds() > 25 or len(rs) >= 2:
+                break
+    f = lambda d: round((d - posted).total_seconds() / 60, 1) if d else None
+    return {'fwd_kst': out.date.astimezone(KST).strftime('%Y-%m-%d %H:%M:%S'), 'lag_fwd_min': round(fwd_min, 1),
+            'lag_reply1_min': f(first), 'lag_reply_min': f(lastr)}
+
+
 def topic_of(m):
     r = m.reply_to
     return (r.reply_to_top_id or r.reply_to_msg_id) if (r and getattr(r, 'forum_topic', False)) else 0
@@ -129,7 +147,7 @@ async def main():
         last = st['last'] = {}
     fwd = st.setdefault('fwd', {})
     keep = bool(E('DRLAB_TOKEN'))
-    total, sent, saved, arr, bot, fail = 0, 0, 0, 0, None, False
+    total, sent, saved, arr, bot, fail, lags = 0, 0, 0, 0, None, False, []
     for src in srcs:
         k = str(src)
         if k not in last:   # 이 방 처음: 지금까지 글은 건너뛰고 기준점만 잡음 (옛 글이 한꺼번에 몰려가지 않게)
@@ -155,9 +173,14 @@ async def main():
                 continue
             bot = bot or bot_username()
             for i in range(0, len(text), 4000):   # 텔레그램 한 메시지 4096자 제한
-                await client.send_message(bot, text[i:i + 4000])
+                out = await client.send_message(bot, text[i:i + 4000])
             fwd[k] = m.id
             sent += 1
+            # 지연 측정 (총괄 지시 12/15): 글 올라온 시각 → 봇에 전달 → 봇이 나에게 보낸 답장(알림) 시각. 전부 텔레그램 시각.
+            lag = await measure(client, bot, out, m.date)
+            lags.append(lag)
+            if keep and rows and rows[-1]['id'] == m.id:
+                rows[-1].update(lag)
             arr += arrival and not summary
             await asyncio.sleep(2)
         if new:
@@ -173,6 +196,8 @@ async def main():
     st['fail'] = fail
     json.dump(st, open(ST, 'w'))
     await client.disconnect()
+    for x in lags:   # 숫자만 (공개 로그)
+        print(f"지연: 글→전달 {x['lag_fwd_min']}분 · 글→봇 첫 답 {x['lag_reply1_min']}분 · 글→봇 마지막 답 {x['lag_reply_min']}분")
     print(f'새 글 {total}개 확인, 전달 {sent}개 (도착 알림 {arr}), 저장 {saved}개' + ('' if keep else ' — DRLAB_TOKEN 없음, 저장 안 함') + (' · 저장 실패' if fail else ''))
 
 
