@@ -177,7 +177,7 @@ def streak(w):
 
 
 def main():
-    prev = load("estate_macro.json", {}) or {}
+    prev = load("estate_macro_hist.json", {}) or {}
     out = {"updated": NOW.strftime("%Y-%m-%d %H:%M"), "rone": prev.get("rone", {}), "ecos": prev.get("ecos", {}), "unsold": prev.get("unsold", {}),
            "map": prev.get("map", {}), "src": {"rone": {k: v[0] for k, v in TB.items()} | {"unsold": UNSOLD[0]}, "ecos": {k: f"{c}/{i} {d}" for k, (c, i, d) in EC.items()}}}
     if EK:
@@ -262,7 +262,8 @@ def main():
     if len(hh) > 12:
         out["rates"]["hhHouse"]["yoy"] = pct(hh[-1][1], hh[-13][1])
         out["rates"]["hhHouse"]["m3ann"] = round(((hh[-1][1] / hh[-4][1]) ** 4 - 1) * 100, 2)
-    save("estate_macro.json", out)
+    save("estate_macro_hist.json", out)   # 긴 시계열 전부 (3·5년 시험용)
+    save("estate_macro.json", {k: out[k] for k in ("updated", "src", "summary", "wide", "rates", "unsoldNat") if k in out})   # 사이트 화면용 (가볍게)
     print("끝", round(time.time() - T0), "초")
 
 
