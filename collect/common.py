@@ -7,7 +7,7 @@ import requests, sys, urllib.parse
 # (requests 오류 메시지나 traceback에 키가 든 URL이 섞여 나오는 경우까지 막음)
 def _secret_forms():
     out = set()
-    for k in ("DART_KEY", "DATA_GO_KR_KEY", "NTFY_TOPIC", "FINNHUB_KEY"):
+    for k in ("DART_KEY", "DATA_GO_KR_KEY", "NTFY_TOPIC", "FINNHUB_KEY", "RONE_KEY", "ECOS_KEY", "KOSIS_KEY"):
         v = os.environ.get(k)
         if v and len(v) >= 6:
             out |= {v, urllib.parse.quote(v), urllib.parse.quote(v, safe=""), urllib.parse.quote_plus(v)}

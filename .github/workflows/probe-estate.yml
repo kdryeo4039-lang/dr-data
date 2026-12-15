@@ -1,0 +1,16 @@
+name: probe-estate
+on:
+  workflow_dispatch:
+  push:
+    paths: ["collect/probe/estate_keys.py"]
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests
+      - working-directory: collect
+        env:
+          RONE_KEY: ${{ secrets.RONE_KEY }}
+          ECOS_KEY: ${{ secrets.ECOS_KEY }}
+        run: python probe/estate_keys.py
