@@ -730,7 +730,9 @@ async function gx(env, method, path, query = '', bodyObj = null) {   // 서명�
 const FU = '/futures/usdt/';
 const pStr = (v, P) => Number(v).toFixed(P);
 const kstDay = (t = Date.now() / 1000) => new Date((t + 9 * 3600) * 1000).toISOString().slice(0, 10);
-async function gPos(env, c) { const p = await gx(env, 'GET', `${FU}positions/${c}`); return { size: +p.size || 0, entry: +p.entry_price || 0, lev: +p.leverage || 0 }; }
+async function gPos(env, c) {   // 포지션이 한 번도 없던 계정은 Gate가 400 POSITION_NOT_FOUND를 줌 → '포지션 0'으로 봄 (12/15 테스트넷에서 확인)
+  let p; try { p = await gx(env, 'GET', `${FU}positions/${c}`); } catch (e) { if (/POSITION_NOT_FOUND/.test(e.message)) return { size: 0, entry: 0, lev: 0 }; throw e; }
+  return { size: +p.size || 0, entry: +p.entry_price || 0, lev: +p.leverage || 0 }; }
 async function gCancelAll(env, c) {
   const r = [];
   try { await gx(env, 'DELETE', `${FU}orders`, `contract=${c}`); } catch (e) { r.push('지정가 취소 실패: ' + e.message); }
