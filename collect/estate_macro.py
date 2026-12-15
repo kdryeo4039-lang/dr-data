@@ -144,6 +144,7 @@ def ecos(code, item, start="200501"):
     return [[r["TIME"], float(r["DATA_VALUE"])] for r in rows if r.get("DATA_VALUE") not in (None, "")]
 
 
+# PREREG A (2026-12-15 동령 확인) 결과: 세 숫자 모두 '서울 25구 안에서도 같은 방향' 기준에서 실패 → 사이트에 안 내보냄(pickCheck 빼서 카드 줄이 안 뜸). 기록용으로만 남김.
 # 재시험 02 (2026-12-15, collect/research/estate_3y_macro.py): 같은 달 44곳 위 1/3 − 아래 1/3, 3년 뒤 공식 매매지수 %p (앞 절반 / 뒤 절반)
 PICK_CHECK = {
     "jrDev": {"spread": [7.2, 7.8], "from": "2015-12", "to": "2023-11", "topUp": [98, 56], "botUp": [85, 29], "topAvg": [19.0, 4.5], "botAvg": [11.8, -3.3]},
@@ -291,7 +292,7 @@ def main():
         out["rates"]["hhHouse"]["yoy"] = pct(hh[-1][1], hh[-13][1])
         out["rates"]["hhHouse"]["m3ann"] = round(((hh[-1][1] / hh[-4][1]) ** 4 - 1) * 100, 2)
     save("estate_macro_hist.json", out)   # 긴 시계열 전부 (3·5년 시험용)
-    save("estate_macro.json", {k: out[k] for k in ("updated", "src", "summary", "wide", "rates", "unsoldNat", "pickCheck") if k in out})   # 사이트 화면용 (가볍게)
+    save("estate_macro.json", {k: out[k] for k in ("updated", "src", "summary", "wide", "rates", "unsoldNat") if k in out})   # 사이트 화면용 (가볍게)
     print("끝", round(time.time() - T0), "초")
 
 

@@ -332,7 +332,7 @@ def long_view(cache, ms):
         if a is not None: sc += 1 if a <= 1 / 3 else -1 if a >= 2 / 3 else 0
         if b is not None: sc += 1 if b >= 2 / 3 else -1 if b <= 1 / 3 else 0
         r["score"] = sc
-        r["verdict"] = "3년 보고 유리한 쪽" if sc >= 1 else "3년 보고 불리한 쪽" if sc <= -1 else "중간"
+        r["verdict"] = "확인 못 함 · " + ("3년 보고 유리한 쪽" if sc >= 1 else "3년 보고 불리한 쪽" if sc <= -1 else "중간")   # PREREG A(12/15): 지난 3년 상승은 서울 25구 안에서 방향이 뒤집혀 실패
     # 전국: 달마다 44곳 평균 지난 3년 변화 — 지금이 과거 중 어디쯤
     hist = []
     for i in range(1, len(ms) - 40, 3):
