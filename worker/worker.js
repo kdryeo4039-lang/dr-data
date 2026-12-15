@@ -151,7 +151,7 @@ const putJ = (env, k, v) => env.DR.put(k, JSON.stringify(v));
  *  처음 시드 3,685 · 1R = 37 USD · 지금은 초반 단계 → '매매 1번 위험' 18.5 USD 정액 (시드·잔고와 무관, 낮추기만 가능)
  *  역추세·엇갈린 자리 = 그 절반(9.25) · 하루 최대 3건 · 하루 손실 −2 × 18.5 = 37 USD면 정지 · 누적 −15 × 18.5 = 277.5 USD면 자동 진입 멈춤
  *  한도는 R이 아니라 USD로 셈 (절반 크기 매매의 손실이 −1R로 부풀려 세지지 않게)
- *  3연패 → 매매 1번 위험 절반 (같은 계좌(테스트넷/실계좌) 끝난 매매 마지막 3건이 모두 손실이면. 한 번 이기면 풀림 — 원장에 해제 조건이 없어 이렇게 해석)
+ *  3연패 → 매매 1번 위험 절반 (같은 계좌(테스트넷/실계좌) 끝난 매매 기준). 2연승이면 복귀 — 사이트 계산기와 같은 기준, 원장엔 해제 조건 없음(확인 필요)
  *  단계가 바뀌면(초반 → 1R 37 USD) 원장을 먼저 고치고 RULE.r1을 바꿈 */
 const RULE = { r1: 18.5, max: 3, loss: 2, cum: 15 };
 const cfgOf = async env => {
@@ -159,8 +159,10 @@ const cfgOf = async env => {
   if (c.life === 72 && !c.lifeSet) c.life = 96;   // 예전 저장값(72시간) → 4일로 (백테스트: 4일이 건수 2배, 건당 수익 유지)
   c.r1 = Math.min(+c.r1 || RULE.r1, RULE.r1); c.autoMax = Math.min(+c.autoMax || RULE.max, RULE.max); c.autoLoss = Math.min(+c.autoLoss || RULE.loss, RULE.loss);
   const net = isLive(env) ? 'live' : 'test', T = (await getJ(env, 'trades', [])).filter(t => t.st === 'done' && (t.net || 'test') === net && isFinite(t.R));
-  const last3 = T.slice(-3), cum = T.filter(t => (t.tout || t.tin || 0) >= (c.cumFrom || 0)).reduce((a, t) => a + (isFinite(t.usd) ? t.usd : t.R * (t.R1 || RULE.r1)), 0);   // USD
-  Object.defineProperty(c, '_rs', { value: { half: last3.length === 3 && last3.every(t => t.R < 0), cum, net }, enumerable: false });   // 저장 안 됨
+  let half = false, lr = 0, wr = 0;   // 3연패면 절반, 그 뒤 2연승이면 복귀 (사이트 계산기 streak()와 같은 기준 — 원장엔 해제 조건이 없어 확인 필요)
+  T.forEach(t => { if (t.R < 0) { lr++; wr = 0; if (lr >= 3) half = true; } else if (t.R > 0) { wr++; lr = 0; if (half && wr >= 2) half = false; } });
+  const cum = T.filter(t => (t.tout || t.tin || 0) >= (c.cumFrom || 0)).reduce((a, t) => a + (isFinite(t.usd) ? t.usd : t.R * (t.R1 || RULE.r1)), 0);   // USD
+  Object.defineProperty(c, '_rs', { value: { half, cum, net }, enumerable: false });   // 저장 안 됨
   return c;
 };
 const r1Of = cfg => cfg.r1 * (cfg._rs && cfg._rs.half ? 0.5 : 1);
@@ -757,7 +759,7 @@ async function autoStatus(env, cfg) {
   return [`자동매매: ${cfg.auto === 'on' ? '켜짐 ✅' : '꺼짐 ⏸'} · ${net}`,
     `키: ${env.GATE_KEY && env.GATE_SECRET ? '있음' : '없음 ⚠ (GATE_KEY·GATE_SECRET)'}`,
     `오늘 ${D.n}/${cfg.autoMax}건 · ${usd(D.usd)} (−${dayCap(cfg).toFixed(2)} USD면 그날 정지)`,
-    `매매 1번 위험 ${r1Of(cfg).toFixed(2)} USD 정액 (초반 단계)${cfg._rs.half ? ' — 3연패라 절반 (한 번 이기면 풀림)' : ''} · 누적 ${usd(cfg._rs.cum)} (${cfg._rs.net === 'live' ? '실계좌' : '테스트넷'} 끝난 매매, −${cumCap().toFixed(2)} USD면 멈춤)`,
+    `매매 1번 위험 ${r1Of(cfg).toFixed(2)} USD 정액 (초반 단계)${cfg._rs.half ? ' — 3연패라 절반 (2연승이면 복귀)' : ''} · 누적 ${usd(cfg._rs.cum)} (${cfg._rs.net === 'live' ? '실계좌' : '테스트넷'} 끝난 매매, −${cumCap().toFixed(2)} USD면 멈춤)`,
     A ? `진행 중: ${A.sd} ${A.cts}계약 · 진입 ${fmt(A.E)} · 손절 ${fmt(A.SL)} · 1차 ${fmt(A.tp1)} · 2차 ${fmt(A.tp2)} · ${A.ph === 'tp1' ? '1차 익절 후 본절 대기' : A.ph}` : '진행 중인 자동 매매 없음',
   ].join('\n');
 }

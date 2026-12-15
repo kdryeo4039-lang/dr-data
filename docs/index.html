@@ -176,7 +176,7 @@ details summary{cursor:pointer;font-weight:700;font-size:15.5px;padding:4px 0}
 .call b.big{font-size:22px;letter-spacing:-.3px}.call .d{font-size:13.5px;color:#c9d0db}.call small{color:#8b94a5;font-size:12px;flex-basis:100%}
 .call.c-long{background:rgba(34,197,94,.12);border-color:#22c55e}.call.c-long b.big{color:#22c55e}
 .call.c-short{background:rgba(239,68,68,.12);border-color:#ef4444}.call.c-short b.big{color:#ef4444}
-.call.c-wait b.big{color:#f0b429}.call.c-no b.big{color:#8b94a5}
+.call.c-wait b.big{color:#f0b429}.call.c-no b.big{color:#8b94a5}.call.c-inst b.big{font-size:17px;color:#e6e9ef}.call .mcall summary{cursor:pointer;font-size:12.5px;color:#8b94a5}
 .sess{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 14px;border-radius:10px;margin:0 0 8px;background:#141820;border:1px solid #272d38;font-size:13.5px}
 .sess .dot{width:9px;height:9px;border-radius:50%;background:#8b94a5;display:inline-block}.sess.open .dot{background:#22c55e}.sess.pre .dot{background:#f0b429}.sess.closed{border-color:#3a2a2a}.sess.closed .dot{background:#ef4444}
 .sess .er{margin-left:auto;color:#f0b429}.sess small{color:#8b94a5;flex-basis:100%}
@@ -322,14 +322,14 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
       <div class="stats" id="railStats" style="margin-top:10px"></div>
     </div>
     <div class="card">
-      <div class="row sb"><h2 style="margin:0">정액매매 계산기</h2><span class="mut" style="font-size:12px">손절폭이 넓든 좁든 잃는 돈은 항상 1R</span></div>
+      <div class="row sb"><h2 style="margin:0">정액매매 계산기</h2><span class="mut" style="font-size:12px">손절폭이 넓든 좁든 잃는 돈은 항상 매매 1번 위험 (지금 18.5 USDT · 역추세·엇갈림 9.25)</span></div>
       <div id="cDay" class="cday"></div>
       <div class="form">
         <label>방향<select id="c_side"><option value="long">롱</option><option value="short">숏</option></select></label>
         <label>종목<input id="c_contract" readonly></label>
         <label>시드 (USDT)<input id="c_seed" inputmode="decimal"></label>
-        <label>1R = 시드의 %<input id="c_risk" inputmode="decimal"></label>
-        <label>1R 고정 금액 USDT<input id="c_ramt" inputmode="decimal" placeholder="넣으면 % 대신 사용"></label>
+        <label>1R = 처음 시드의 % (원장 1%)<input id="c_risk" inputmode="decimal" readonly></label>
+        <label>매매 1번 위험 USDT (원장 초반 18.5)<input id="c_ramt" inputmode="decimal" placeholder="18.5 — 낮추기만"></label>
         <label>이번 크기<select id="c_rmul"><option value="auto">자동 (4H 역추세·3연패면 ½R)</option><option value="1">1R</option><option value="0.5">½R</option></select></label>
         <label>진입 방식<select id="c_et"><option value="limit">지정가 (미리 걸기)</option><option value="market">시장가</option></select></label>
         <label>분할 진입<select id="c_split"><option value="1">한 번에</option><option value="50">2분할 50:50</option><option value="40">2분할 40:60</option><option value="30">2분할 30:70</option></select></label>
@@ -383,7 +383,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
       <details style="margin:8px 0"><summary style="font-size:13px;color:var(--mut)">자동 채점 기준 (규칙 문서)</summary>
         <div class="form" style="margin-top:8px">
           <label>최소 손익비<input id="r_rr" inputmode="decimal"></label><label>1회 최대 리스크 %<input id="r_risk" inputmode="decimal"></label>
-          <label>하루 최대 매매 수<input id="r_trades" inputmode="numeric"></label><label>하루 손실 한도 R<input id="r_dayR" inputmode="decimal"></label>
+          <label>하루 최대 매매 수<input id="r_trades" inputmode="numeric"></label><label>하루 손실 한도 R <small class="mut">(계산기·체크는 원장 −37 USDT로 셈)</small><input id="r_dayR" inputmode="decimal"></label>
           <label>매매 시작 시각 (시)<input id="r_h0" inputmode="numeric"></label><label>매매 끝 시각 (시)<input id="r_h1" inputmode="numeric"></label>
           <label>펀딩 정산 전 피할 시간 (분)<input id="r_fund" inputmode="numeric"></label>
           <label>날봉 반대 방향 단타<select id="r_ctr"><option value="half">½R로 허용</option><option value="full">1R로 허용</option><option value="block">막기</option></select></label>
@@ -1804,10 +1804,23 @@ function renderSpot(){try{renderCall()}catch(e){}
 }
 /* 한 줄 결론 배너: 롱 쳐 / 숏 쳐 / 기다려 / 쉬어 */
 let lastCall='';
+/* 강사 최근 자리 (봇 KV: 강사 구간 /zones + 종합분석 /scen) — 23:15 총괄: 판단 칸 자리에 실제로 쓸 수 있는 정보 먼저 */
+function instCallHTML(){const c=instCfg(),last=S.bars.length?S.bars[S.bars.length-1].close:NaN,ic=IZ.c||'BTC_USDT';
+  if(!c.key)return`<b class="big">강사 자리</b><span class="d">봇 연결이 필요해요 — '자리·일지' 페이지의 "봇 연결"에 봇 주소와 사이트 키를 넣으면 강사 구간이 여기 떠요.</span>`;
+  if(IZ.err)return`<b class="big">강사 자리</b><span class="d warn">봇 연결 실패: ${esc(IZ.err)}</span>`;
+  if(S.contract!==ic)return`<b class="big">강사 자리</b><span class="d">강사 자리는 ${esc(ic.replace('_USDT',''))}만 있어요.</span>`;
+  let sc=null;try{const L=scAll();sc=L.length?L[L.length-1]:null}catch(e){}
+  const now=sc&&sc.sc&&sc.sc.now,when=sc?new Date(sc.t*1000).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+  const odds=now&&now.odds?` ${now.odds[0]}:${now.odds[1]}`:'';
+  const head=now&&now.side?`종합분석 <b style="color:${now.side==='롱'?'#2fbf71':'#ff6b6b'}">${esc(now.side)} 우위${odds}</b> <span class="mut">(${esc(when)})</span>`:sc?`종합분석 <span class="mut">(${esc(when)}) 우위 문장 없음</span>`:'<span class="mut">종합분석 아직 없음</span>';
+  const t=Date.now()/1000,Z=(IZ.list||[]).filter(z=>!z.own&&(!z.exp||z.exp>t)&&z.st!=='done'),dist=z=>isFinite(last)?(last<z.lo?(z.lo-last)/last:last>z.hi?(last-z.hi)/last:0):0;
+  Z.sort((a,b)=>dist(a)-dist(b));
+  const zl=z=>{const dd=dist(z),inz=dd===0&&isFinite(last);return`<span style="white-space:nowrap"><b style="color:${z.sd==='롱'?'#2fbf71':'#ff6b6b'}">${z.sd}</b> ${fmtP(z.lo)}${z.hi!==z.lo?'~'+fmtP(z.hi):''} <span class="${inz?'warn':'mut'}">${inz?'지금 자리 안':(last<z.lo?'↑':'↓')+(dd*100).toFixed(1)+'%'}</span>${z.st&&z.st!=='new'?' <span class="warn">'+esc(z.st)+'</span>':''}</span>`};
+  return`<b class="big">강사 자리</b><span class="d">${head}<br>${Z.length?Z.slice(0,4).map(zl).join(' · ')+(Z.length>4?` <span class="mut">외 ${Z.length-4}개</span>`:''):'<span class="mut">봇에 등록된 강사 자리 없음</span>'}</span><small>봇이 등록한 강사 구간(지금가에서 가까운 순)과 최근 종합분석 우위예요. 진입 여부는 강사 글·내 규칙으로 — 매매 1번 위험은 원장대로 (계산기).</small>`}
 function renderCall(){const el=$('#callBar');if(!el)return;const clOpen=!!(el.querySelector('.clog')||{}).open;const P=AR.plans||[],td=TD[S.source+S.contract],ctx=td&&td.rg?td:null;
-  if(!ctx){el.className='call c-wait';el.innerHTML='<b class="big">판정 준비 중…</b><small>날봉·4H 확인 중</small>';return}
+  if(!ctx){el.className='call c-inst';el.innerHTML=instCallHTML();return}
   if(!AC.fib){const D=daySide(ctx.rg),T=ctx.T4,sz=sd=>h4Side(sd,T).size;
-    el.className='call c-wait';el.innerHTML=`<b class="big">${D.allow.length?`날봉 ${esc(D.allow[0])}만`:'날봉 쉼'} · 4H ${esc(T.dir)}</b><span class="d">${D.allow.length?`${esc(D.allow[0])} 들어가면 ${sz(D.allow[0])}`:'박스 끝에 올 때까지 기다리기'}</span><small>롱 쳐 · 숏 쳐 판정은 “③ 1H 타점”에서 나와요 (1H 자리가 있어야 해서)</small>`;return}
+    el.className='call c-inst';el.innerHTML=instCallHTML()+`<details class="mcall" style="flex-basis:100%"><summary>기계 판단 <span class="tr wait">검증 안 됨</span> <span class="mut">— 강사 자리와 다름 (12/15: 강사 2자리, 기계 0)</span></summary><div style="font-size:13px;margin-top:4px">${D.allow.length?`날봉 ${esc(D.allow[0])}만`:'날봉 쉼'} · 4H ${esc(T.dir)} <span class="mut">${D.allow.length?`${esc(D.allow[0])} 들어가면 ${sz(D.allow[0])}`:'박스 끝에 올 때까지 기다리기'}</span></div></details>`;return}
   const VS=['롱','숏'].map(sd=>({v:verdict(sd,ctx,P.find(x=>x.sd===sd)),pl:P.find(x=>x.sd===sd)}));
   const go=VS.find(x=>x.v.k==='go'),wt=VS.find(x=>x.v.k==='wait'&&x.pl),rest=VS.find(x=>x.v.k==='wait');
   let cls,big,d,key;
@@ -1817,8 +1830,9 @@ function renderCall(){const el=$('#callBar');if(!el)return;const clOpen=!!(el.qu
     d=`${v.sd} ${pl.z.g}급 ${fmtP(pl.z.bot)}${pl.z.top!==pl.z.bot?'~'+fmtP(pl.z.top):''} · ${pl.st.t.split(' — ')[0]} · 손절 ${fmtP(pl.SL)} · 익절 ${pl.tg?fmtP(pl.tg):'—'}`}
   else{const D=daySide(ctx.rg);cls=rest?'c-wait':'c-no';big=rest?`기다려 — ${rest.v.sd} 자리 없음`:'쉬어';key='no';
     d=D.rest?`날봉 ${D.txt} — 박스 끝에 올 때까지 차트 닫기`:`날봉은 ${D.allow[0]||'—'}만 · 그쪽 1H A·B급 자리가 아직 없음`}
-  el.className='call '+cls;el.innerHTML=`<b class="big">${esc(big)}</b><span class="d">${esc(d)}</span><small>날봉 → 4H → 1H 규칙으로 낸 결론이에요. “쳐”가 떠도 체크리스트 마지막 3개(근거 한 문장 · 뇌동 아님 · 손절 주문 먼저)는 직접 확인하고 누르세요.</small>`;
-  if(key!==lastCall){if(lastCall&&/^go/.test(key)&&AL.on)fire(S.contract.slice(0,-5),`${big} — ${d}`);
+  // 23:15 총괄: 이 기계 판정은 검증 안 됨(12/10~12/15 12건 전부 '쉼', 같은 날 강사 2자리) → 크게 안 보이게, 알림도 안 울림. 기록은 채점용으로 남김
+  el.className='call c-inst';el.innerHTML=instCallHTML()+`<details class="mcall" style="flex-basis:100%"><summary>기계 판단 <span class="tr wait">검증 안 됨</span> <span class="mut">— 강사 자리와 다름 (12/15: 강사 2자리, 기계 0)</span></summary><div style="font-size:13px;margin-top:4px"><b>${esc(big)}</b> <span class="mut">${esc(d)}</span></div><small class="mut">날봉 박스 위치 → 4H → 1H 규칙. 박스 규칙이 강사 박스와 9칸 중 3칸만 맞아서 '가운데 → 쉼'이 자주 나와요. 1번 판단 카드가 강사 대조를 통과하면 바꿔요.</small></details>`;
+  if(key!==lastCall){
     const lg=store.get('callLog',[]),last=lg.filter(x=>x.c===S.contract).slice(-1)[0];
     if(!last||last.big!==big||last.d!==d){lg.push({t:Date.now(),c:S.contract,iv:S.interval,big,d});store.set('callLog',lg.slice(-400))}lastCall=key}
   const lg=store.get('callLog',[]).filter(x=>x.c===S.contract).slice(-12).reverse();
@@ -2107,14 +2121,21 @@ document.addEventListener('keydown',e=>{
 });
 
 /* ---------- 손익비 계산기 ---------- */
+/* 동령 규칙 원장 (프로젝트 문서 00_동령규칙_원장, 12/15 23:11) — 원장이 바뀌면 이 한 줄만 고침. 봇(worker.js RULE)도 같은 값
+   처음 시드 3,685 · 1R = 처음 시드 1% = 37 USD · 지금 단계 '초반' → 매매 1번 위험 18.5 (1R의 절반) · 하루 한도 −2 × 18.5 = 37 USD · 하루 3번 */
+const LEDGER={seed:3685,r1:37,stage:'초반',unit:18.5,dayUnits:2,trades:3};
 const CK=['seed','risk','ramt','rmul','side','et','split','entry','e2','sl','xm','tp','tp2','lev','fm','ft','mmr'];
-function calcLoad(){const v=Object.assign({seed:1000,risk:1,side:'long',fm:0.02,ft:0.05,mmr:0.5,rmul:'auto',et:'limit',split:'1',xm:'be'},store.get('calc',{}));
-  if(v.ft==null&&v.fee!=null)v.ft=v.fee;CK.forEach(k=>{if(v[k]!=null)$('#c_'+k).value=v[k]})}
+function calcLoad(){const v=Object.assign({seed:LEDGER.seed,risk:1,side:'long',fm:0.02,ft:0.05,mmr:0.5,rmul:'auto',et:'limit',split:'1',xm:'be'},store.get('calc',{}));
+  if(v.ft==null&&v.fee!=null)v.ft=v.fee;
+  if(+v.seed===1000)v.seed=LEDGER.seed;   // 예전 기본값(1,000) → 원장 처음 시드
+  v.risk=1;if(!(+v.ramt>0)||+v.ramt>LEDGER.unit)v.ramt=LEDGER.unit;   /* 매매 1번 위험은 원장 값 (낮추기만) */CK.forEach(k=>{if(v[k]!=null)$('#c_'+k).value=v[k]})}
 /* 연패 상태: 3연패면 ½R, 2연승 나오면 1R로 복귀 */
 function streak(){const L=jAll().map(t=>({t,...derive(t)})).filter(x=>isFinite(x.R)).sort((a,b)=>String(a.t.date).localeCompare(String(b.t.date)));
   let half=false,lr=0,wr=0;L.forEach(x=>{if(x.R<0){lr++;wr=0;if(lr>=3)half=true}else if(x.R>0){wr++;lr=0;if(half&&wr>=2)half=false}});return{half,lr,wr}}
 function dayState(){const td=todayTrades(),R=td.map(t=>derive(t).R).filter(isFinite).reduce((a,b)=>a+b,0);
-  const left=RU.trades-td.length,rLeft=R-RU.dayR;return{n:td.length,R,left,rLeft,stop:left<=0||rLeft<=0}}
+  const usd=td.map(t=>{const x=derive(t);return isFinite(x.pnl)?x.pnl:isFinite(x.R)?x.R*LEDGER.unit:NaN}).filter(isFinite).reduce((a,b)=>a+b,0);
+  const cap=LEDGER.dayUnits*LEDGER.unit,trades=Math.min(RU.trades,LEDGER.trades),left=trades-td.length,uLeft=usd+cap,rLeft=uLeft/LEDGER.unit;
+  return{n:td.length,R,usd,cap,trades,left,uLeft,rLeft,stop:left<=0||uLeft<=0}}
 function rAuto(sd){const why=[];let m=1;const td=TD[S.source+S.contract];
   if(td&&td.T4){const H=h4Side(sd,td.T4);if(H.size==='½R'){m=.5;why.push('4H 역추세')}}else why.push('4H 확인 중');
   if(td&&td.rg&&RU.ctr==='half'){const D=daySide(td.rg);if(!D.rest&&D.allow.length&&!D.allow.includes(sd)){m=.5;why.push('날봉 반대 단타')}}
@@ -2129,13 +2150,13 @@ function calc(){
   // 오늘 한도
   const ds=dayState();
   $('#cDay').className='cday'+(ds.stop?' stop':'');
-  $('#cDay').innerHTML=ds.stop?`<b class="big bad">오늘 매매 끝</b> — ${ds.left<=0?`오늘 ${ds.n}회 매매 (한도 ${RU.trades}회)`:`오늘 ${sgn(ds.R)}R (한도 ${RU.dayR}R)`}. 규칙: 한도에 닿으면 차트를 닫는다.`
-    :`오늘 <b>${ds.n}/${RU.trades}회</b> · 결과 <b class="${ds.R<0?'bad':ds.R>0?'ok':''}">${sgn(ds.R)}R</b> · 남은 손실 한도 <b>${fmt(ds.rLeft,2)}R</b>`;
+  $('#cDay').innerHTML=ds.stop?`<b class="big bad">오늘 매매 끝</b> — ${ds.left<=0?`오늘 ${ds.n}회 매매 (한도 ${ds.trades}회)`:`오늘 ${sgn(ds.usd)} USDT (한도 −${fmt(ds.cap)} USDT)`}. 규칙: 한도에 닿으면 차트를 닫는다.`
+    :`오늘 <b>${ds.n}/${ds.trades}회</b> · 결과 <b class="${ds.usd<0?'bad':ds.usd>0?'ok':''}">${sgn(ds.usd)} USDT</b> · 남은 손실 한도 <b>${fmt(ds.uLeft)} USDT</b> <small class="mut">(원장 ${LEDGER.stage} 단계: 하루 −${fmt(ds.cap)} USDT = 2 × 매매 1번 위험 ${LEDGER.unit})</small>`;
   // 1R
-  const base=num(v.ramt)>0?num(v.ramt):seed*(num(v.risk)||0)/100;
+  const base=Math.min(num(v.ramt)>0?num(v.ramt):LEDGER.unit,LEDGER.unit);   // 원장: 매매 1번 위험 (초반 18.5) — 넘게 못 씀
   if(!(TD[S.source+S.contract])&&Date.now()-tdTry>60e3){tdTry=Date.now();ensureTD().then(()=>calc()).catch(()=>{})}
   const au=rAuto(sd),mult=v.rmul==='auto'?au.m:num(v.rmul)||1,R1=base*mult;
-  const rHead=`<div class="r1"><small class="mut">이번 1R</small><span class="big bad">−${fmt(R1)} USDT</span><small class="mut">= ${num(v.ramt)>0?'고정 '+fmt(base):'시드 '+fmt(seed)+' × '+v.risk+'%'}${mult!==1?' × ½':''}${v.rmul==='auto'?' · '+(au.why.length?au.why.join(', '):'순방향·연패 없음 → 1R'):''}</small></div>`;
+  const rHead=`<div class="r1"><small class="mut">이번 1R</small><span class="big bad">−${fmt(R1)} USDT</span><small class="mut">= 매매 1번 위험 ${fmt(base)} (원장 ${LEDGER.stage} 단계: 1R ${LEDGER.r1} = 처음 시드 ${fmt(LEDGER.seed,0)}의 1%, 그 절반)${num(v.ramt)>LEDGER.unit?' · 넣은 값이 원장보다 커서 '+LEDGER.unit+'로 씀':''}${mult!==1?' × ½':''}${v.rmul==='auto'?' · '+(au.why.length?au.why.join(', '):'순방향·연패 없음 → 1R'):''}</small></div>`;
   const okIn=seed>0&&base>0&&E1>0&&SL>0&&(SL-E1)*dir<0;
   if(!okIn){S.calcR=null;renderAutoCheck();
     out.innerHTML=rHead+(E1>0&&SL>0&&(SL-E1)*dir>=0?`<p class="bad" style="margin:0">${sd}이면 손절가는 진입가보다 ${dir>0?'낮아':'높아'}야 해요.</p>`:'<p class="mut" style="margin:0;font-size:13.5px">진입가·손절가를 넣으면, 손절에 걸렸을 때 딱 1R만 잃도록 수량을 계산해요.</p>');return null}
@@ -2174,7 +2195,7 @@ function calc(){
   if((liq-SL)*dir>=0)warn.push('예상 청산가가 손절가보다 먼저 와요 — 레버리지를 낮추세요');
   if(margin>seed)warn.push('필요 증거금이 시드보다 커요 — 레버리지를 올리거나 1R을 줄이세요');
   if(ds.stop)warn.unshift('오늘 한도에 닿았어요 — 이 주문은 넣지 않는 게 규칙이에요');
-  else if(R1/base>ds.rLeft+1e-9)warn.push(`이번에 손절되면 오늘 한도(${RU.dayR}R)를 넘어요 — 남은 ${fmt(ds.rLeft,2)}R 이하로 줄이세요`);
+  else if(R1>ds.uLeft+1e-9)warn.push(`이번에 손절되면 오늘 한도(−${fmt(ds.cap)} USDT)를 넘어요 — 남은 ${fmt(ds.uLeft)} USDT 이하로 줄이세요`);
   const levRows=[...new Set([1,2,3,5,10,20,lev].filter(x=>x>=1&&x<=maxL))].sort((a,b)=>a-b).map(L=>{const m=notional/L,lq=liqOf(L),gap=Math.abs(lq-SL)/Math.abs(Ea-SL);
     const st=m>seed?'증거금 부족':(lq-SL)*dir>=0?'<b class="bad">청산 먼저</b>':gap<1?'<b class="warn">빠듯</b>':'여유';
     return`<tr class="${L===lev?'on':''}"><td>${L}x${L===lev?' ←':''}</td><td>${fmt(m)}</td><td>${fmtP(lq)}</td><td>${st}</td></tr>`}).join('');
@@ -2270,8 +2291,8 @@ function checkRows(r,X=AR){
   const h=new Date().getHours(),inWin=RU.h0<=RU.h1?h>=RU.h0&&h<RU.h1:h>=RU.h0||h<RU.h1;
   add(inWin?1:0,`평소 매매 시간 (${RU.h0}시~${RU.h1}시)`,`지금 ${h}시`);
   const td=todayTrades(),dayR=td.map(t=>derive(t).R).filter(isFinite).reduce((a,b)=>a+b,0);
-  add(td.length<RU.trades?1:0,`오늘 매매 ${RU.trades}회 미만`,`오늘 ${td.length}회 기록됨`);
-  add(dayR>RU.dayR?1:0,`오늘 손실 ${RU.dayR}R 전`,`오늘 결과 ${sgn(dayR)}R`);
+  const dsx=dayState();add(td.length<dsx.trades?1:0,`오늘 매매 ${dsx.trades}회 미만`,`오늘 ${td.length}회 기록됨`);
+  add(dsx.uLeft>0?1:0,`오늘 손실 −${fmt(dsx.cap)} USDT 전 (원장)`,`오늘 결과 ${sgn(dsx.usd)} USDT`);
   const stk=streak();if(stk.half)add(r.risk<=RU.risk/2+1e-9?1:0,'3연패 뒤에는 ½R (2연승까지)',`지금 ${r.risk.toFixed(2)}% · 기준 ${RU.risk/2}%`);
   return rows;
 }
@@ -2946,7 +2967,7 @@ async function loadInst(){const c=instCfg();
   try{const r=await fetch(c.url.replace(/\/+$/,'')+'/zones',{headers:{'X-Key':c.key},cache:'no-store'});
     if(!r.ok)throw new Error(r.status===403?'키가 맞지 않아요':r.status===404?'봇 코드가 예전 버전이에요':'HTTP '+r.status);
     const j=await r.json();IZ.c=j.c;IZ.list=j.zones||[];IZ.trades=j.trades||[];IZ.err='';IZ.t=Date.now()}catch(e){IZ.err=e.message||'연결 안 됨';IZ.list=[]}
-  renderInst();paintOverlay();if(typeof renderBot==='function')renderBot()}
+  renderInst();paintOverlay();if(typeof renderBot==='function')renderBot();try{await scLoadBot()}catch(e){}try{renderCall()}catch(e){}}
 function renderBot(){const box=$('#bpZones');if(!box)return;const c=instCfg(),T=IZ.trades||[];
   $('#bpUrl').value=$('#bpUrl').value||c.url;$('#bpKey').value=$('#bpKey').value||c.key;$('#bpCfgBox').open=!c.key||!!IZ.err;
   $('#bpSum').textContent=!c.key?'봇 연결이 필요해요':IZ.err?'연결 실패: '+IZ.err:`자리 ${IZ.list.length}개 · 일지 ${T.length}건 · ${IZ.t?new Date(IZ.t).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false})+' 갱신':''}`;
@@ -3163,7 +3184,7 @@ function machBuyPlan(M){const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':M
    ${(!M.cyc&&M.dds&&!(M.dds.hot)&&((M.dds.cur.tr||M.last)/pk-1)<M.dds.mn)?`<div style="font-size:12.5px;margin-top:4px;color:var(--warn,#e0a040)">이번 하락(꼭대기 ${new Date(M.dds.cur.pt*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'})} 이후 최저 ${(((M.dds.cur.tr||M.last)/pk-1)*100).toFixed(0)}%)이 과거 최대 하락(${(M.dds.mn*100).toFixed(0)}%)보다 깊음 — 과거 시험에서 이 계획이 바닥을 못 담은 경우가 바로 이런 '전례 없는 폭락'이었음.</div>`:''}
    ${(M.cyc||(M.dds&&M.dds.hot))?'':'<div class="mut" style="font-size:12.5px;margin-top:4px">2차는 1·2차 사이에 옛 꼭대기(전 고점)가 있으면 그 가격으로 맞춤 — 과거 14번(코인 제외)에서 3년 수익 중간값 +29% → +38.5%, 한 번에 사기(+23%)보다 나은 경우 10 → 11번.</div>'}
    <div class="mut" style="font-size:12.5px;margin-top:6px">과거 시험(큰 꼭대기 17번 — 나스닥·코스피·삼전·하닉·BTC): 이 계획이 '고점 −20%에서 한 번에 사기'보다 3년 뒤 수익이 높았던 경우 <b>13/17</b>, 중간값 +31% vs +27%. 평균 단가는 바닥보다 36% 위 vs 98% 위. 크게 이긴 건 BTC(2017 +227% vs +37%, 2021 +352% vs +63%)와 2026 폭락(손실 −11~−21% vs −30~−49%), 진 건 2020 나스닥처럼 V자로 빨리 오른 경우(+27% vs +77%). 바닥 가격을 맞히는 게 아니라 '어디서 나눠 살지'를 정하는 용도예요.</div>
-   <div style="border-top:1px dashed #8b94a555;margin-top:8px;padding-top:6px;font-size:13px"><b>매도 시점 · 하락장 숏: 규칙 없음</b> <span class="tr bad">시험 C·D 실패</span><br><span class="mut" style="font-size:12.5px">C(꺾임 확인 뒤 팔고 되사기): 그냥 들고 있기보다 끝 가치 3~10% 낮음, 낙폭은 거의 같음. D(3단계 하락장 숏, 일봉): −0.02R로 무작위 방향과 같음. 지금 따를 것은 강사 원칙 <b>'목표 시기까지 버티기'</b>. 고점판독 매도 시험(C2)이 끝나면 바꿔요.</span></div></div>`}
+   <div style="border-top:1px dashed #8b94a555;margin-top:8px;padding-top:6px;font-size:13px"><b>매도 시점 · 하락장 숏: 규칙 없음</b> <span class="tr bad">시험 C·D 실패</span> <span class="mut" style="font-size:12px">(그의 방식으로는 시험 안 됨 — 일봉으로 옮긴 내 규칙이 실패)</span><br><span class="mut" style="font-size:12.5px">C(꺾임 확인 뒤 팔고 되사기): 그냥 들고 있기보다 끝 가치 3~10% 낮음, 낙폭은 거의 같음. D(3단계 하락장 숏, 일봉): −0.02R로 무작위 방향과 같음. 지금 따를 것은 강사 원칙 <b>'목표 시기까지 버티기'</b>. 고점판독 매도(C2)·노라무 60분봉 숏(D2) 시험이 끝나면 바꿔요.</span></div></div>`}
 function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString(),K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':f(v);
   let big='';
   if(M.cyc){const c=M.cyc,inZ=c.low<=c.z2&&c.low>=c.z1;big=`장기 바닥 구간 <b>${K(c.z1)} ~ ${K(c.z2)}</b> (지난 사이클 하락폭으로 계산). 이번 최저 ${K(c.low)}${inZ?' → <b>이미 그 안</b>: 장투는 모으는 구간, 단타는 박스 끝에서만':c.low>c.z2?' → 아직 그 위':' → 그 아래까지 내려감'}.`}
