@@ -2824,7 +2824,13 @@ async function reMac(code){const box=$('#reMac');if(!box)return;
   const R=M.rates||{},b=R.base,mg=R.mort,jl=R.jeonL,h=R.hhHouse;
   if(b&&b.now!=null)Q.push(['금리 (한국은행)',`기준 ${b.now}% · 주담대 ${mg?.now??'–'}%`,`기준금리 ${mo(b.at)} ${b.now}% (1년 전 ${b.y1}%, 3개월 전 ${b.m3}%). 예금은행 주택담보대출 신규 금리 ${mo(mg?.at)} <b>${mg?.now}%</b> (3개월 전 ${mg?.m3}%, 1년 전 ${mg?.y1}%, 최근 5년 ${mg?.lo?.[1]}~${mg?.hi?.[1]}%). 전세자금대출 ${jl?.now??'–'}%. 금리가 오르면 같은 월급으로 빌릴 수 있는 돈이 줄어요.`,'ok']);
   if(h&&h.now!=null)Q.push(['주택 대출, 늘어나는 중?',h.yoy!=null?`1년 ${f(h.yoy)}`:'–',`예금취급기관 주택관련 가계대출 잔액 ${Math.round(h.now/1000).toLocaleString()}조 원 (${mo(h.at)}). 최근 3개월 속도를 1년으로 늘리면 ${f(h.m3ann)}. 대출이 빨리 늘면 집을 사려는 돈이 들어오는 중이고, 멈추면 규제·금리로 수요가 막힌 거예요.`,'ok']);
-  box.innerHTML=`<div class="kqa">${Q.map(([q,a,t,tr])=>`<div class="q"><small>${q}${TR[tr]}</small><b>${esc(a)}</b><span>${t}</span></div>`).join('')}</div><p class="mut" style="font-size:12px;margin:8px 0 0">아직 이 숫자들로 '오른다·내린다'를 판단하지 않아요. 3년 기준 과거 시험을 통과한 것만 판단에 넣을 거예요.</p>`}
+  const P=x.pick,PC=M.pickCheck;
+  if(P&&PC&&(P.jrDev!=null||P.unsVs3y!=null)){const rk=r=>r==null?'–':`44곳 중 ${r>=0.5?'위':'아래'}에서 ${Math.round((r>=0.5?1-r:r)*43)+1}번째`;
+    const good=[],bad=[];if(P.jrDevR!=null){if(P.jrDevR>=2/3)good.push('전세가율이 자기 평균보다 높음');else if(P.jrDevR<=1/3)bad.push('전세가율이 자기 평균보다 낮음')}
+    if(P.unsVs3yR!=null){if(P.unsVs3yR<=1/3)good.push('미분양이 줄어드는 쪽');else if(P.unsVs3yR>=2/3)bad.push('미분양이 쌓이는 쪽')}
+    const v=good.length&&!bad.length?'유리 쪽':bad.length&&!good.length?'불리 쪽':'중간';
+    const J=PC.jrDev;Q.push(['3년 보고 고르기 (공식 통계 보강)',v,`<b>전세가율 − 자기 5년 평균</b> ${P.jrDev!=null?sgn(P.jrDev,1)+'%p':'–'} (${rk(P.jrDevR)}) · <b>미분양 ÷ 지난 3년 평균</b> ${P.unsVs3y??'–'}배 (${rk(P.unsVs3yR)}). ${good.length?'좋은 점: '+good.join(', ')+'. ':''}${bad.length?'나쁜 점: '+bad.join(', ')+'. ':''}<b>검증:</b> 전세가율이 자기 평균보다 높은 곳(위 1/3)은 3년 뒤 아래 1/3보다 ${J.spread.join('·')}%p 더 올랐어요 (${J.from}~${J.to} 시작, 앞·뒤 절반 둘 다). 오른 비율 위 1/3 ${J.topUp.join('·')}% vs 아래 1/3 ${J.botUp.join('·')}%. 미분양이 자기 3년 평균보다 많은 곳은 ${PC.unsVs3y.spread.join('·')}%p 덜 올랐어요 (약하지만 두 구간 같은 방향). 다만 전세가율 기록이 2012년부터라 독립 3년 구간이 2~3개뿐이에요. '어느 지역이 상대적으로 나은가'이지 '오르냐 내리냐'가 아니에요.`,'ref'])}
+  box.innerHTML=`<div class="kqa">${Q.map(([q,a,t,tr])=>`<div class="q"><small>${q}${TR[tr]}</small><b>${esc(a)}</b><span>${t}</span></div>`).join('')}</div><p class="mut" style="font-size:12px;margin:8px 0 0">금리·대출로 '전국이 오르냐 내리냐'는 아직 판단하지 않아요. ${PC?esc(PC.natTiming):''}</p>`}
 function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.regions[0];if(!r)return;RE2.sel=r.code;const m=r.now;try{setTimeout(()=>reScen(r),0)}catch(e){}try{reMac(r.code)}catch(e){}
   $('#reTitle').innerHTML=`${esc(r.grp)} ${esc(r.name)} <small class="mut">${r.code}</small>`;
   const TR={ok:'<span class="tr ok">믿을 만함</span>',ref:'<span class="tr ref">참고</span>',wait:'<span class="tr wait">수집 중</span>'};

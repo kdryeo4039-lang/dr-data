@@ -144,6 +144,15 @@ def ecos(code, item, start="200501"):
     return [[r["TIME"], float(r["DATA_VALUE"])] for r in rows if r.get("DATA_VALUE") not in (None, "")]
 
 
+# 재시험 02 (2026-12-15, collect/research/estate_3y_macro.py): 같은 달 44곳 위 1/3 − 아래 1/3, 3년 뒤 공식 매매지수 %p (앞 절반 / 뒤 절반)
+PICK_CHECK = {
+    "jrDev": {"spread": [7.2, 7.8], "from": "2015-12", "to": "2023-11", "topUp": [98, 56], "botUp": [85, 29], "topAvg": [19.0, 4.5], "botAvg": [11.8, -3.3]},
+    "unsVs3y": {"spread": [-2.2, -4.3], "from": "2012-07", "to": "2023-11"},
+    "past3y": {"spread": [-4.6, -8.3], "from": "2006-11", "to": "2023-11"},
+    "natTiming": "주담대 금리 1년 변화 상관 앞 +0.01 / 뒤 −0.71, 전국 지난 3년 상승 앞 +0.43 / 뒤 −0.86 — 구간마다 방향이 달라서 전국 시점 판단엔 안 씀 (독립 3년 구간 5~6개뿐)",
+}
+
+
 # ---------- 요약 ----------
 def at(ser, k):   # 끝에서 k번째 값
     return ser[-1 - k][1] if ser and len(ser) > k else None
@@ -242,6 +251,25 @@ def main():
             for t, v in U[k]: tot[t] = tot.get(t, 0) + v
     nat = sorted(tot.items())
     out["unsoldNat"] = usum([list(x) for x in nat], 0) if nat else None
+    # 3년 보고 고르기 보강 — 재시험 02(12/15)에서 앞·뒤 두 구간 모두 같은 방향이었던 것만
+    pick = {}
+    for g, n, code in REGIONS:
+        j = summ[code].get("jr")
+        dev = round(j["now"] - j["avg5"], 1) if j and j.get("avg5") is not None else None
+        loc = summ[code]["unsold"]["loc"]; us = useries(loc) if loc else None
+        uv = None
+        if us and len(us) >= 37:
+            w = [v for _, v in us[-37:-1]]
+            uv = round((us[-1][1] + 10) / (sum(w) / len(w) + 10), 2)
+        pick[code] = {"jrDev": dev, "unsVs3y": uv}
+    for k in ("jrDev", "unsVs3y"):
+        vals = sorted(v[k] for v in pick.values() if v[k] is not None)
+        for v in pick.values():
+            if v[k] is not None and len(vals) > 1:
+                v[k + "R"] = round(sum(x < v[k] for x in vals) / (len(vals) - 1), 2)   # 0 = 가장 낮음, 1 = 가장 높음
+    for code, v in pick.items():
+        summ[code]["pick"] = v
+    out["pickCheck"] = PICK_CHECK
     out["summary"] = summ
     nat = {}
     for k in ("mSale", "mJeon", "wSale", "wJeon", "jr"):
@@ -263,7 +291,7 @@ def main():
         out["rates"]["hhHouse"]["yoy"] = pct(hh[-1][1], hh[-13][1])
         out["rates"]["hhHouse"]["m3ann"] = round(((hh[-1][1] / hh[-4][1]) ** 4 - 1) * 100, 2)
     save("estate_macro_hist.json", out)   # 긴 시계열 전부 (3·5년 시험용)
-    save("estate_macro.json", {k: out[k] for k in ("updated", "src", "summary", "wide", "rates", "unsoldNat") if k in out})   # 사이트 화면용 (가볍게)
+    save("estate_macro.json", {k: out[k] for k in ("updated", "src", "summary", "wide", "rates", "unsoldNat", "pickCheck") if k in out})   # 사이트 화면용 (가볍게)
     print("끝", round(time.time() - T0), "초")
 
 
