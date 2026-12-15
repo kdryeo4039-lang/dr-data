@@ -1,0 +1,15 @@
+name: estate-macro-test
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r collect/requirements.txt
+      - working-directory: collect
+        env: {RONE_KEY: "${{ secrets.RONE_KEY }}", ECOS_KEY: "${{ secrets.ECOS_KEY }}"}
+        run: python estate_macro.py
+      - uses: actions/upload-artifact@v4
+        with: {name: estate_macro, path: data/estate_macro.json}
