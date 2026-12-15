@@ -151,6 +151,10 @@ for f in ("mort12", "base12", "mortLvl", "hhYoY", "unsold1y", "natPast3y", "natD
     c = corr(xs, ys)
     med = st.median(xs)
     hi = [y for x, y in zip(xs, ys) if x > med]; lo = [y for x, y in zip(xs, ys) if x <= med]
+    if not hi or not lo:
+        hi = [y for x, y in zip(xs, ys) if x >= med]; lo = [y for x, y in zip(xs, ys) if x < med]
+    if not hi or not lo:
+        print(f, "나눌 수 없음"); continue
     indep = len(xs) // HZ
     cA = corr([x for x, t in zip(xs, ts) if t <= "201412"], [y for y, t in zip(ys, ts) if t <= "201412"]) if sum(t <= "201412" for t in ts) > 24 else None
     cB = corr([x for x, t in zip(xs, ts) if t > "201412"], [y for y, t in zip(ys, ts) if t > "201412"]) if sum(t > "201412" for t in ts) > 24 else None
