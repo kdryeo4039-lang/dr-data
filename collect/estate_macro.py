@@ -32,7 +32,7 @@ TB = {
     "wSale": ("T244183132827305", "WK", f"{NOW.year - 3}01"),   # (주) 매매가격지수
     "wJeon": ("T247713133046872", "WK", f"{NOW.year - 3}01"),   # (주) 전세가격지수
 }
-UNSOLD = ("T237973129847263", "MM", f"{NOW.year - 6}01")         # 미분양주택현황
+UNSOLD = ("T237973129847263", "MM", "201001")   # 3·5년 시험용으로 길게         # 미분양주택현황
 WIDE = ["전국", "수도권", "지방권", "서울", "강북지역", "강남지역", "경기", "인천", "부산", "대구", "대전", "광주", "울산", "세종", "제주"]
 
 
@@ -223,6 +223,25 @@ def main():
         jr = R_.get("jr", {}).get(f("jr"))
         if jr: x["jr"] = {"now": jr[-1][1], "at": jr[-1][0], "y1": at(jr, 12), "y3": at(jr, 36), "avg5": round(sum(v for _, v in jr[-60:]) / len(jr[-60:]), 1)}
         summ[code] = x
+    # 미분양: 지역 → 그 시·군·구(없으면 시)와 시·도 합계
+    U = out.get("unsold") or {}
+    uk = {k.split("|")[0]: k for k in U}
+    def useries(full): return U.get(uk.get(full)) if full in uk else None
+    def usum(ser, k):
+        return {"now": at(ser, 0), "at": ser[-1][0], "y1": at(ser, 12), "y3": at(ser, 36), "hi": max(ser, key=lambda x: x[1])} if ser else None
+    for g, n, code in REGIONS:
+        toks = n.split(); sido = SIDO.get(g) or toks[0]
+        if sido == "광주": sido = "전남광주"   # 2026-07부터 광주·전남이 '전남광주'로 묶여 나옴
+        cand = [f"{sido}>{toks[-1]}"] + ([f"{sido}>{toks[-2]}시"] if len(toks) > 1 else []) + ([f"{sido}>{toks[0]}시"] if len(toks) > 1 and g in SIDO else [])
+        if sido == "세종": cand = ["세종>세종시"]
+        loc = next((c for c in cand if c in uk), None)
+        summ[code]["unsold"] = {"loc": loc, "l": usum(useries(loc), 0) if loc else None, "sidoNm": sido, "sido": usum(useries(f"{sido}>계"), 0)}
+    tot = {}
+    for full, k in uk.items():
+        if full.endswith(">계") or full.split(">")[-1].startswith("(구)"):   # (구)광주·(구)전남은 2026-06까지
+            for t, v in U[k]: tot[t] = tot.get(t, 0) + v
+    nat = sorted(tot.items())
+    out["unsoldNat"] = usum([list(x) for x in nat], 0) if nat else None
     out["summary"] = summ
     nat = {}
     for k in ("mSale", "mJeon", "wSale", "wJeon", "jr"):

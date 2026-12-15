@@ -666,6 +666,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
   </aside>
   <div class="kmain">
     <div class="card"><div class="row sb"><h2 style="margin:0" id="reTitle">부동산 대시보드</h2><small class="mut" id="reUpd"></small></div><div id="reNow" style="margin-top:8px"></div></div>
+    <div class="card"><div class="row sb"><h2 style="margin:0">시장 환경 <span class="tr ref">공식 통계 · 아직 판단엔 안 넣음</span></h2><small class="mut" id="reMacUpd"></small></div><div id="reMac" style="margin-top:8px"><p class="mut">한국부동산원(R-ONE)·한국은행(ECOS) 수집이 한 번 끝나야 나와요.</p></div></div>
     <div class="card"><div class="row sb" style="flex-wrap:wrap;gap:6px"><h2 style="margin:0">부동산 시나리오 <span class="tr wait">과거 기록 기반</span></h2><div class="seg" id="reHz"><button data-h="6">6개월</button><button data-h="12">1년</button><button data-h="36">3년</button><button data-h="60">5년</button></div></div><div id="reScen" style="margin-top:8px"></div></div>
     <div class="card"><h3 style="margin:0 0 6px;font-size:14px">같은 단지 가격 흐름 <small class="mut">같은 아파트·같은 평형끼리 비교 · 막대 = 최근 3개월이 그 앞 3개월보다 몇 % 변했나 (매매 초록·빨강 / 전세 노랑 선)</small></h3><div id="reC0" style="height:220px"></div></div>
     <div class="card"><div class="row sb"><h2 style="margin:0">청약 공고</h2><small class="mut" id="subNote"></small></div>
@@ -2805,7 +2806,26 @@ async function reLoad(){
   $('#reList').innerHTML=Object.entries(G).map(([g,rs])=>`<div class="mut" style="font-size:12px;margin:8px 6px 2px">${esc(g)} <span style="float:right">${rs.length}</span></div>`+rs.map(r=>`<div class="krow${r.code===RE2.sel?' on':''}" data-re="${r.code}"><span>${esc(r.name)}</span><span class="n">${r.now.jr!=null?Math.round(r.now.jr)+'%':'–'}</span></div>`).join('')).join('');
   reShow(RE2.sel);reSub()}
 $('#reList').addEventListener('click',e=>{const r=e.target.closest('[data-re]');if(r){RE2.sel=r.dataset.re;store.set('reSel2',RE2.sel);$$('#reList .krow').forEach(x=>x.classList.toggle('on',x.dataset.re===RE2.sel));reShow(RE2.sel);reSub()}});
-function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.regions[0];if(!r)return;RE2.sel=r.code;const m=r.now;try{setTimeout(()=>reScen(r),0)}catch(e){}
+/* 시장 환경: R-ONE 공식 지수·전세가율·미분양 + ECOS 금리·가계대출 (collect/estate_macro.py) */
+async function reMac(code){const box=$('#reMac');if(!box)return;
+  if(!RE2.M){try{RE2.M=await ddGet('estate_macro.json',600e3)}catch(e){return}}
+  const M=RE2.M,x=(M.summary||{})[code];$('#reMacUpd').textContent='수집 '+(M.updated||'');if(!x){box.innerHTML='<p class="mut">이 지역은 공식 통계 매칭이 없어요.</p>';return}
+  const f=(v,d=1)=>v==null?'–':sgn(v,d)+'%',wk=w=>w?`${w.slice(0,4)}년 ${+w.slice(4)}주`:'',mo=m=>m?`${m.slice(0,4)}.${m.slice(4)}`:'';
+  const run=n=>!n?'':n>0?`${n}주 연속 상승`:`${-n}주 연속 하락`;
+  const dirw=v=>v==null?'–':Math.abs(v)<0.05?'보합':v>0?'오름':'내림';
+  const Q=[];const TR={ok:'<span class="tr ok">공식</span>',ref:'<span class="tr ref">참고</span>'};
+  const idx=(k,nm)=>{const a=x[k]||{};if(a.w==null&&a.m==null)return;
+    Q.push([`부동산원 ${nm} 지수 (주간)`,a.w?`${dirw(a.w4)} · 4주 ${f(a.w4,2)}`:'–',`${wk(a.w)} 기준. 지난주 ${f(a.w1,2)}, 13주 ${f(a.w13,2)}${a.streak?`, <b>${run(a.streak)}</b>`:''}. 월간: 1년 ${f(a.m12)}, 3년 ${f(a.m36)}, 고점(${mo(a.peakAt)}) 대비 <b>${f(a.peak)}</b>. 표본 조사 지수라 실거래(위 카드)와 조금 다를 수 있어요.`,'ok'])};
+  idx('sale','매매');idx('jeon','전세');
+  if(x.jr){const j=x.jr;Q.push(['전세가율 (부동산원 중위가 기준)',`${j.now.toFixed(1)}%`,`${mo(j.at)} 기준. 1년 전 ${j.y1?.toFixed(1)??'–'}%, 3년 전 ${j.y3?.toFixed(1)??'–'}%, 최근 5년 평균 ${j.avg5}%. 평균보다 낮으면 매매가가 전세보다 앞서 나간 상태예요.`,'ok'])}
+  const U=x.unsold;if(U&&(U.l||U.sido)){const u=U.l||U.sido,nm=U.l?U.loc.split('>').pop():U.sidoNm+' 전체',N=M.unsoldNat;
+    const ch=(a,b)=>a!=null&&b?` (${sgn((a/b-1)*100,0)}%)`:'';
+    Q.push(['미분양 (공급 부담)',`${nm} ${Math.round(u.now).toLocaleString()}호`,`${mo(u.at)} 기준. 1년 전 ${u.y1!=null?Math.round(u.y1).toLocaleString():'–'}호${ch(u.now,u.y1)}, 3년 전 ${u.y3!=null?Math.round(u.y3).toLocaleString():'–'}호${ch(u.now,u.y3)}, 2010년 이후 최고 ${Math.round(u.hi[1]).toLocaleString()}호(${mo(u.hi[0])}).${U.l&&U.sido?` ${U.sidoNm} 전체 ${Math.round(U.sido.now).toLocaleString()}호${ch(U.sido.now,U.sido.y1)} (1년 전 대비).`:''}${N?` 전국 ${Math.round(N.now).toLocaleString()}호${ch(N.now,N.y1)}.`:''}`,'ok'])}
+  const R=M.rates||{},b=R.base,mg=R.mort,jl=R.jeonL,h=R.hhHouse;
+  if(b&&b.now!=null)Q.push(['금리 (한국은행)',`기준 ${b.now}% · 주담대 ${mg?.now??'–'}%`,`기준금리 ${mo(b.at)} ${b.now}% (1년 전 ${b.y1}%, 3개월 전 ${b.m3}%). 예금은행 주택담보대출 신규 금리 ${mo(mg?.at)} <b>${mg?.now}%</b> (3개월 전 ${mg?.m3}%, 1년 전 ${mg?.y1}%, 최근 5년 ${mg?.lo?.[1]}~${mg?.hi?.[1]}%). 전세자금대출 ${jl?.now??'–'}%. 금리가 오르면 같은 월급으로 빌릴 수 있는 돈이 줄어요.`,'ok']);
+  if(h&&h.now!=null)Q.push(['주택 대출, 늘어나는 중?',h.yoy!=null?`1년 ${f(h.yoy)}`:'–',`예금취급기관 주택관련 가계대출 잔액 ${Math.round(h.now/1000).toLocaleString()}조 원 (${mo(h.at)}). 최근 3개월 속도를 1년으로 늘리면 ${f(h.m3ann)}. 대출이 빨리 늘면 집을 사려는 돈이 들어오는 중이고, 멈추면 규제·금리로 수요가 막힌 거예요.`,'ok']);
+  box.innerHTML=`<div class="kqa">${Q.map(([q,a,t,tr])=>`<div class="q"><small>${q}${TR[tr]}</small><b>${esc(a)}</b><span>${t}</span></div>`).join('')}</div><p class="mut" style="font-size:12px;margin:8px 0 0">아직 이 숫자들로 '오른다·내린다'를 판단하지 않아요. 3년 기준 과거 시험을 통과한 것만 판단에 넣을 거예요.</p>`}
+function reShow(code){const r=RE2.E.regions.find(x=>x.code===code)||RE2.E.regions[0];if(!r)return;RE2.sel=r.code;const m=r.now;try{setTimeout(()=>reScen(r),0)}catch(e){}try{reMac(r.code)}catch(e){}
   $('#reTitle').innerHTML=`${esc(r.grp)} ${esc(r.name)} <small class="mut">${r.code}</small>`;
   const TR={ok:'<span class="tr ok">믿을 만함</span>',ref:'<span class="tr ref">참고</span>',wait:'<span class="tr wait">수집 중</span>'};
   const dir=(x,big=1)=>x==null?null:Math.abs(x)<0.3?'보합':x>0?(x>=big?'오르는 중':'천천히 오르는 중'):(x<=-big?'내리는 중':'천천히 내리는 중');
