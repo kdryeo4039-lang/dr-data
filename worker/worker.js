@@ -917,7 +917,7 @@ async function autoCmd(env, cfg, cmd) {
       out.push(`② 시장가 롱 1계약 → ${o.finish_as || o.status} @ ${o.fill_price}`);
       const sl = await gStop(env, c, 1, L * 0.97, P, 'drsl'); out.push(`③ 하드 손절 조건부 ${fmt(L * 0.97, P)} ✅ #${sl}`);
       const tp = await gLimit(env, c, -1, L * 1.03, P, 'drtp'); out.push(`④ 감소 전용 익절 지정가 ${fmt(L * 1.03, P)} ✅ #${tp}`);
-      const so = await gx(env, 'GET', `${FU}price_orders/${sl}`); out.push(`⑤ 손절 상태 조회: ${so.status} ✅`);
+      const so = await gx(env, 'GET', `${FU}price_orders/${sl}`); out.push(`⑤ 손절 상태 조회: ${so.status || so.finish_as || (so.trigger && so.trigger.price ? '걸려 있음 · 발동가 ' + so.trigger.price : '응답 필드 ' + Object.keys(so).slice(0, 8).join(','))} ✅`);   // 12/15 테스트넷: status가 비어 있었음 → 다른 필드로 표시
     } catch (e) { out.push(`❌ ${e.message}`); }
     out.push(...(await gCancelAll(env, c)));
     try { const p = await gPos(env, c); if (p.size !== 0) await gCloseNow(env, c); out.push('⑥ 주문 취소·포지션 정리 ✅'); } catch (e) { out.push(`⚠ 정리 실패 — 테스트넷에서 직접 닫아 주세요 ${e.message}`); }
