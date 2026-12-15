@@ -223,6 +223,24 @@ async function onMessage(env, m) {
     return say(env, sh.pass ? sh.text : draft(z, mk, sh, '지정가'));
   }
   if (text.startsWith('/')) return say(env, HELP);
+  // 12/15: 짧은 '도착 알림'("단기 지지구간 들어왔네요") = 이미 등록된 강사 자리에 지금 진입하라는 뜻 → 그 자리로 바로 진입(자동이면 주문)
+  if (text.length <= 80 && /(구간|자리|지지|저항|OB|컨플)[^\n]{0,8}(들어왔|왔네|왔습|도착|닿았|진입)/.test(text)) {
+    const mk = await market(cfg.c), L = mk.last;
+    const want = /지지/.test(text) ? '롱' : /저항/.test(text) ? '숏' : null;
+    const cand = Z.filter(z => !z.own && z.st !== 'done' && (!want || z.sd === want) && L >= z.lo * 0.997 && L <= z.hi * 1.003)
+      .sort((a, b) => b.t - a.t);
+    if (cand.length) {
+      const z = cand[0], sh = sheet(z, mk, cfg, Z, 'market', L);
+      const autoOn = cfg.auto === 'on';
+      await say(env, `📣 강사 도착 알림 → ${zLine(z)}
+현재가 ${fmt(L)} (자리 안)${autoOn ? ' — 🤖 자동 주문' : ''}
+
+${sh.text}`);
+      if (!sh.pass) { z.st = '진입 검토'; await putJ(env, 'zones', Z); if (autoOn) await autoEnter(env, cfg, z, sh, mk); }
+      return;
+    }
+    // 자리 안이 아니면 아래 일반 해석으로 넘김 (새 자리일 수 있음)
+  }
   // 그 밖의 글 = 강사 글로 보고 자리 해석
   const px = await lastPrice(cfg.c);
   const src = (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글';
