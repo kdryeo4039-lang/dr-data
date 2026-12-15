@@ -1,5 +1,10 @@
 name: estate-macro-test
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      a2:
+        description: "A2 단계 (inventory / 비우면 안 함)"
+        default: ""
 jobs:
   t:
     runs-on: ubuntu-latest
@@ -14,3 +19,7 @@ jobs:
       - run: python collect/tools/peek_estate_macro.py
       - working-directory: collect
         run: python research/estate_3y_macro.py
+      - if: ${{ always() && inputs.a2 != '' }}
+        working-directory: collect
+        env: {RONE_KEY: "${{ secrets.RONE_KEY }}"}
+        run: python research/a2_regions.py ${{ inputs.a2 }}
