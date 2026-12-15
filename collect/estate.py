@@ -102,7 +102,7 @@ def med(a):
 
 def agg_month(code, ym):
     sale_raw = fetch("RTMSDataSvcAptTrade", code, ym)
-    rent_raw = fetch("RTMSDataSvcAptRent", code, ym)
+    rent_raw = fetch("RTMSDataSvcAptRent", code, ym) if ym >= "201101" else []   # 전월세 실거래는 2011-01부터 → 그 전은 안 부름(호출 절약)
     sales, deals, cxs = [], [], {}
     for it in sale_raw:
         if tag(it, "cdealType") in ("O", "Y"):
@@ -349,7 +349,7 @@ def long_view(cache, ms):
 def regions():
     from concurrent.futures import ThreadPoolExecutor
     cache = load_cache()
-    ms = months(184)  # 약 15년(2011~): 3·5년 뒤 결과까지 과거 사례로 보려면 필요 (동령 12/7: 부동산은 3~5년 보고 산다). 최신 달부터 채우고 나머지는 실행마다 이어 받음
+    ms = months(252)  # 2006-01~ (동령 12/16 승인, PREREG E): 2008~10 하락기를 표본에 넣으려고 넓힘. 예전 184(2011-09~). 최신 달부터 채우고 나머지는 실행마다 이어 받음
     fresh = set(ms[:2])  # 이번 달·지난 달은 신고가 계속 들어와서 매번 새로
     t0 = time.time()
     todo = [(code, ym) for ym in ms for _, _, code in REGIONS if ym in fresh or (cache.get(f"{code}-{ym}") or {}).get("v") != 2]   # 최신 달부터
