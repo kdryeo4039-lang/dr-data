@@ -1,5 +1,7 @@
 name: tg-relay
-# 강사 종합분석 자동 전달 (유저봇) — 10분마다. 비밀 값이 없으면 아무것도 안 하고 끝남.
+# 강사 종합분석·도착 알림 자동 전달 + 강사 글 dr-lab posts/ 저장 (유저봇).
+# GitHub 예약 실행은 실제로 1~2시간씩 밀려서, Cloudflare 워커가 10분마다 workflow_dispatch로 직접 부름(GH_DISPATCH). 아래 cron은 예비.
+# 비밀 값이 없으면 아무것도 안 하고 끝남.
 on:
   schedule:
     - cron: '3-59/10 * * * *'
@@ -45,6 +47,7 @@ jobs:
           TG_MATCH: ${{ secrets.TG_MATCH }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
+          DRLAB_TOKEN: ${{ secrets.DRLAB_TOKEN }}
         run: python collect/tg/relay.py
       - uses: actions/cache/save@v4
         if: always() && steps.chk.outputs.ok == '1'

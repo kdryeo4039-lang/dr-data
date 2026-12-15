@@ -12,9 +12,15 @@
   TG_TOPIC   : 종합분석 토픽 ID (비우면 토픽 안 가림)
   TG_MATCH   : 글에 이 정규식이 있어야 전달 (기본 '종합\\s*분석')
   TG_BOT_TOKEN, TG_CHAT : 문제 생겼을 때 봇으로 나에게 알림 (봇 토큰은 Cloudflare에 넣은 것과 같은 값)
-상태: relay_state/last.json (actions/cache로 보관)
+  DRLAB_TOKEN : (선택) 비공개 저장소 dr-lab 쓰기 전용 토큰 → 강사 글(TG_FROM) 전부를 dr-lab posts/YYYY-MM/YYYY-MM-DD.jsonl 에 저장
+상태: relay_state/last.json (actions/cache로 보관 — 글 번호만, 글 내용은 절대 넣지 않음: 공개 저장소 캐시)
+
+12/15 (2번 채팅, 동령 승인): 종합분석 외에 짧은 '도착 알림'("단기 지지구간 들어왔네요")도 봇에 넘김.
+  기준은 worker.js의 도착 알림 판정과 똑같이 맞춤 (80자 이하 + 구간/자리/지지/저항/OB/컨플 … 들어왔/왔네/왔습/도착/닿았/진입).
+  도착 알림은 다른 토픽에 올라올 수 있어 토픽은 안 가림 (글쓴이 TG_FROM은 가림).
+  읽는 위치(last)와 봇에 넘긴 위치(fwd)를 따로 둠: 저장이 실패하면 last를 안 올려 다음에 다시 읽고, 봇에는 두 번 안 넘김.
 """
-import asyncio, json, os, re, sys, urllib.request, urllib.parse
+import asyncio, base64, datetime as dt, json, os, re, sys, urllib.error, urllib.request, urllib.parse
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 
@@ -37,6 +43,57 @@ def bot_username():
     tok = E('TG_BOT_TOKEN')
     with urllib.request.urlopen(f'https://api.telegram.org/bot{tok}/getMe', timeout=15) as r:
         return '@' + json.load(r)['result']['username']
+
+
+ARRIVE = re.compile(r'(구간|자리|지지|저항|OB|컨플)[^\n]{0,8}(들어왔|왔네|왔습|도착|닿았|진입)')
+KST = dt.timezone(dt.timedelta(hours=9))
+LAB = 'https://api.github.com/repos/kdryeo4039-lang/dr-lab/contents/'
+
+
+def is_arrival(text):
+    return len(text) <= 80 and bool(ARRIVE.search(text))
+
+
+def lab_req(method, path, body=None):
+    req = urllib.request.Request(LAB + urllib.parse.quote(path), method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={'Authorization': 'Bearer ' + E('DRLAB_TOKEN'), 'Accept': 'application/vnd.github+json',
+                                          'User-Agent': 'dr-relay', 'X-GitHub-Api-Version': '2022-11-28'})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+
+
+def save_posts(rows):
+    """rows를 KST 날짜별 jsonl에 덧붙임 (같은 방·글 번호는 한 번만). 하나라도 실패하면 False."""
+    by_day = {}
+    for r in rows:
+        by_day.setdefault(r['kst'][:10], []).append(r)
+    for day, rs in by_day.items():
+        path = f'posts/{day[:7]}/{day}.jsonl'
+        for _ in range(3):   # 동시에 고쳐져 sha가 바뀌면 다시
+            code, cur = lab_req('GET', path)
+            if code not in (200, 404):
+                return False
+            old = base64.b64decode(cur['content']).decode() if code == 200 else ''
+            seen = {(j['src'], j['id']) for j in (json.loads(x) for x in old.splitlines() if x.strip())}
+            add = [r for r in rs if (r['src'], r['id']) not in seen]
+            if not add:
+                break
+            new = old + ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in add)
+            body = {'message': f'posts: {day} +{len(add)}', 'content': base64.b64encode(new.encode()).decode()}
+            if code == 200:
+                body['sha'] = cur['sha']
+            c2, _ = lab_req('PUT', path, body)
+            if c2 in (200, 201):
+                break
+            if c2 != 409:
+                return False
+        else:
+            return False
+    return True
 
 
 def topic_of(m):
@@ -70,29 +127,53 @@ async def main():
     last = st.setdefault('last', {})
     if isinstance(last, int):
         last = st['last'] = {}
-    total, sent, bot = 0, 0, None
+    fwd = st.setdefault('fwd', {})
+    keep = bool(E('DRLAB_TOKEN'))
+    total, sent, saved, arr, bot, fail = 0, 0, 0, 0, None, False
     for src in srcs:
         k = str(src)
         if k not in last:   # 이 방 처음: 지금까지 글은 건너뛰고 기준점만 잡음 (옛 글이 한꺼번에 몰려가지 않게)
             msgs = await client.get_messages(src, limit=1)
-            last[k] = msgs[0].id if msgs else 0
+            last[k] = fwd[k] = msgs[0].id if msgs else 0
             print('기준점 저장 (처음 보는 방)')
             continue
+        fwd.setdefault(k, last[k])
         new = [m async for m in client.iter_messages(src, min_id=last[k], reverse=True, limit=200)]
         total += len(new)
+        rows = []
         for m in new:
-            last[k] = max(last[k], m.id)
             text = (m.message or '').strip()
-            if not text or (frm and m.sender_id not in frm) or (top is not None and topic_of(m) != top) or not pat.search(text):
+            if not text or (frm and m.sender_id not in frm):
+                continue
+            arrival = is_arrival(text)
+            summary = (top is None or topic_of(m) == top) and bool(pat.search(text))
+            if keep:
+                rows.append({'src': src, 'id': m.id, 'kst': m.date.astimezone(KST).strftime('%Y-%m-%d %H:%M:%S'),
+                             'topic': topic_of(m), 'reply_to': (m.reply_to.reply_to_msg_id if m.reply_to else None),
+                             'kind': '종합분석' if summary else ('도착' if arrival else ''), 'text': text})
+            if m.id <= fwd[k] or not (summary or arrival):
                 continue
             bot = bot or bot_username()
             for i in range(0, len(text), 4000):   # 텔레그램 한 메시지 4096자 제한
                 await client.send_message(bot, text[i:i + 4000])
+            fwd[k] = m.id
             sent += 1
+            arr += arrival and not summary
             await asyncio.sleep(2)
+        if new:
+            fwd[k] = max(fwd[k], new[-1].id)
+        if keep and rows and not save_posts(rows):
+            fail = True          # last를 안 올림 → 다음 실행에 다시 읽어 저장 (봇에는 fwd 때문에 두 번 안 감)
+            continue
+        saved += len(rows)
+        if new:
+            last[k] = max(last[k], new[-1].id)
+    if fail and not st.get('fail'):   # 처음 실패했을 때만 알림 (10분마다 쏟아지지 않게)
+        notify('⚠ 종합분석 자동 전달: dr-lab posts/ 저장 실패 (DRLAB_TOKEN 권한·만료 확인). 다음 실행에 다시 시도해요.')
+    st['fail'] = fail
     json.dump(st, open(ST, 'w'))
     await client.disconnect()
-    print(f'새 글 {total}개 확인, 전달 {sent}개')
+    print(f'새 글 {total}개 확인, 전달 {sent}개 (도착 알림 {arr}), 저장 {saved}개' + ('' if keep else ' — DRLAB_TOKEN 없음, 저장 안 함') + (' · 저장 실패' if fail else ''))
 
 
 asyncio.run(main())

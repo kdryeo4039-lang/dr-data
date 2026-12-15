@@ -16,6 +16,7 @@
  *  - (선택) Workers AI 바인딩: 이름 AI → 강사 글을 AI가 읽고 자리를 뽑음 (없으면 단어 규칙으로)
  *  - 비밀 값: TG_TOKEN(봇 토큰), WEBHOOK_SECRET(아무 긴 문자열), TG_CHAT(내 채팅 ID, /id 로 확인), NTFY_TOPIC(선택),
  *             SITE_KEY(선택: 사이트 차트에 자리를 띄울 때 쓰는 키, 아무 긴 문자열)
+ *             GH_DISPATCH(선택: dr-data 'Actions 읽기·쓰기'만 있는 GitHub 토큰 → 10분마다 유저봇 실행. 없으면 GitHub 예약 실행만)
  *             GATE_KEY·GATE_SECRET(선택: 자동매매 — 선물 거래 권한만, 출금 권한 없는 키) · 변수 GATE_NET(live면 실계좌, 없으면 테스트넷)
  *  - 트리거 → Cron: * * * * *
  *  - 처음 한 번: https://<워커 주소>/setup?key=<WEBHOOK_SECRET> 열기 → 텔레그램 웹훅 연결
@@ -61,7 +62,7 @@ export default {
     }
     return new Response('DR 강사 자리 봇', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   },
-  async scheduled(ev, env, ctx) { ctx.waitUntil(cronRun(env)); },
+  async scheduled(ev, env, ctx) { ctx.waitUntil(cronRun(env)); ctx.waitUntil(relayKick(env, ev)); },
 };
 
 /* ---------- 텔레그램 ---------- */
@@ -100,6 +101,27 @@ async function cronRun(env) {
   try {
     const c = await getJ(env, 'cron', {});
     if (err ? err !== c.err : !c.t || now - c.t >= 600) { c.t = now; if (err) { c.err = err; c.errT = now; } else c.ok = now; await putJ(env, 'cron', c); }
+  } catch (e) {}
+}
+
+/* ---------- 유저봇 깨우기: GitHub 예약 실행은 1~2시간씩 밀려서, 10분마다(분 끝자리 3) 워커가 tg-relay를 직접 실행시킴 ----------
+ * 비밀 값 GH_DISPATCH = dr-data 'Actions 읽기·쓰기'만 있는 GitHub 토큰. 없으면 아무것도 안 함.
+ * KV 쓰기는 결과가 바뀔 때만 (하루 한도 1000) → /상태에 '유저봇 호출' 줄로 보임 */
+async function relayKick(env, ev) {
+  if (!env.GH_DISPATCH || new Date(ev.scheduledTime).getUTCMinutes() % 10 !== 3) return;
+  let ok = false, why = '';
+  try {
+    const r = await fetch('https://api.github.com/repos/kdryeo4039-lang/dr-data/actions/workflows/tg-relay.yml/dispatches', {
+      method: 'POST', body: JSON.stringify({ ref: 'main' }),
+      headers: { authorization: 'Bearer ' + env.GH_DISPATCH, accept: 'application/vnd.github+json', 'user-agent': 'dr-zone-bot', 'x-github-api-version': '2022-11-28' } });
+    ok = r.status === 204; if (!ok) why = 'HTTP ' + r.status;
+  } catch (e) { why = String(e.message || e).slice(0, 80); }
+  try {
+    const k = await getJ(env, 'relay', {}), now = Date.now() / 1000;
+    if (ok !== k.ok || (ok && now - (k.t || 0) >= 3600)) {
+      if (!ok && k.ok !== false) await say(env, `⚠ 유저봇 호출 실패 (${why}) — GH_DISPATCH 토큰 권한·만료 확인. 그동안은 GitHub 예약 실행(1~2시간 늦음)만 돌아요.`);
+      await putJ(env, 'relay', { ok, t: now, why });
+    }
   } catch (e) {}
 }
 
@@ -154,8 +176,8 @@ async function onMessage(env, m) {
   if (/^\/(상태|status)$/.test(cmd[0])) {
     const st = await getJ(env, 'st', { lastBar: 0 }), now = Date.now() / 1000, kst = t => t ? new Date((t + 9 * 3600) * 1000).toISOString().slice(5, 16).replace('T', ' ') : '없음';
     const late = !st.lastBar || now - (st.lastBar + 3600) > 2 * 3600;
-    const cr = await getJ(env, 'cron', {});
-    return say(env, `1분 감시 마지막 기록: ${kst(cr.t)}${cr.ok ? ` (정상 ${kst(cr.ok)})` : ''}${cr.err ? `\n감시 오류 (${kst(cr.errT)}): ${cr.err.slice(0, 300)}` : ''}\n마지막 1H 점검: ${kst(st.lastBar && st.lastBar + 3600)} 봉 마감분 (처리 ${kst(st.done)})${late ? '\n⚠ 2시간 넘게 점검이 없어요 — 1분마다 감시(Cron)가 꺼졌거나 매번 오류로 멈추는 중' : ' ✅'}\n마지막 오류: ${st.err || '없음'}\n아침 알림: 매일 ${cfg.hb ?? 8}시`);
+    const cr = await getJ(env, 'cron', {}), rk = await getJ(env, 'relay', null);
+    return say(env, `유저봇 호출(10분마다): ${!env.GH_DISPATCH ? 'GH_DISPATCH 없음 — 꺼짐' : !rk ? '아직 기록 없음' : rk.ok ? `정상 (${kst(rk.t)} 확인)` : `실패 ${rk.why} (${kst(rk.t)})`}\n1분 감시 마지막 기록: ${kst(cr.t)}${cr.ok ? ` (정상 ${kst(cr.ok)})` : ''}${cr.err ? `\n감시 오류 (${kst(cr.errT)}): ${cr.err.slice(0, 300)}` : ''}\n마지막 1H 점검: ${kst(st.lastBar && st.lastBar + 3600)} 봉 마감분 (처리 ${kst(st.done)})${late ? '\n⚠ 2시간 넘게 점검이 없어요 — 1분마다 감시(Cron)가 꺼졌거나 매번 오류로 멈추는 중' : ' ✅'}\n마지막 오류: ${st.err || '없음'}\n아침 알림: 매일 ${cfg.hb ?? 8}시`);
   }
   if (/^\/(아침|hb)$/.test(cmd[0]) && cmd[1] !== undefined && +cmd[1] >= 0 && +cmd[1] <= 23) { cfg.hb = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `아침 생존 알림: 매일 ${cfg.hb}시 (한국 시간)`); }
   if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
