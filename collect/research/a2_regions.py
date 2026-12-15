@@ -55,7 +55,20 @@ def inventory_table(key):
     return cand, spans
 
 
-def inventory_unsold():
+def sido_of(f):
+    seg = f.split(">")
+    return seg[1] if seg[0] == "전남광주" else seg[0]
+
+
+def unsold_key(f, ucls):
+    """매매지수 지역 → 미분양 분류. (시도, 마지막 이름) 또는 (시도, '시 구')가 정확히 같을 때만. 아니면 None."""
+    seg = f.split(">"); sd = sido_of(f); last = seg[-1]
+    for cand in (f"{sd}>{last}", f"{sd}>{seg[-2]} {last}" if len(seg) >= 3 else None, f"{sd}>{seg[-2]}{last}" if len(seg) >= 3 else None):
+        if cand and cand in ucls: return cand
+    return None
+
+
+def inventory_unsold(cand=None):
     sid, cyc, start = M.UNSOLD
     items = M.rone_all("SttsApiTblItm.do", STATBL_ID=sid)
     tags = collections.Counter(it.get("ITM_TAG") for it in items)
@@ -63,15 +76,24 @@ def inventory_unsold():
     depth = collections.Counter(f.count(">") for f in cls)
     print(f"\n=== 미분양 ({sid}) 항목 태그 {dict(tags)} · 분류 {len(cls)} · 단계별 {dict(sorted(depth.items()))}")
     print("  분류 예시(단계 2 이상):", [f for f in cls if f.count(">") >= 2][:40])
-    print("  분류 예시(단계 1):", [f for f in cls if f.count(">") == 1][:40])
+    print("  분류 전부:", cls)
+    rs = M.rone_all("SttsApiTblData.do", STATBL_ID=sid, DTACYCLE_CD=cyc, START_WRTTIME="200001")
+    t = sorted({str(r["WRTTIME_IDTFR_ID"]) for r in rs if r.get("DTA_VAL") is not None})
+    print("  기간:", t[0] if t else None, "~", t[-1] if t else None, "달 수", len(t))
+    if cand:
+        ucls = set(cls); m = {f: unsold_key(f, ucls) for f in cand}
+        ok = [f for f, k in m.items() if k]
+        print(f"  매매지수 후보 {len(cand)} 중 미분양 이름 맞는 곳 {len(ok)}")
+        print("  안 맞는 곳:", [f for f, k in m.items() if not k])
+        print("  같은 미분양 칸을 여러 지역이 같이 쓰는 경우:", {k: v for k, v in collections.Counter(m.values()).items() if k and v > 1})
 
 
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "inventory"
     if not M.RK: print("RONE_KEY 없음"); sys.exit(0)
     if mode == "inventory":
-        inventory_table("mSale")
+        cand, _ = inventory_table("mSale")
         inventory_table("jr")
-        inventory_unsold()
+        inventory_unsold(cand)
     else:
         print("본 계산은 0단계 확정 뒤에 넣어요.")
