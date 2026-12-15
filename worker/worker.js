@@ -201,7 +201,7 @@ async function onMessage(env, m) {
   if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
   if (/^\/(유효|life)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.life = +cmd[1]; cfg.lifeSet = true; await putJ(env, 'cfg', cfg); return say(env, `새로 등록하는 자리는 ${cfg.life}시간 동안 감시해요.`); }
   if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 매매 1번 위험 ${r1Of(cfg).toFixed(2)} USD 정액 (초반 단계)${cfg._rs.half ? ' (3연패 → 절반)' : ''} · 하루 한도 −${dayCap(cfg).toFixed(2)} USD · 누적 멈춤 −${cumCap().toFixed(2)} USD · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ${cfg.testR < 1 ? '½R' : '1R'} · ${cfg.c}`);
-  if (cmd[0] === '/누적') {   // 원장: −15R이면 멈춤 → 1개월 쉬고 복기 뒤 다시. 테스트넷→실계좌로 넘어갈 때도 씀
+  if (cmd[0] === '/누적') {   // 원장: 누적 −277.5 USD(−15 × 18.5)면 멈춤 → 1개월 쉬고 복기 뒤 다시. 테스트넷→실계좌로 넘어갈 때도 씀
     if (cmd[1] === '초기화' && cmd[2] === '확인') { cfg.cumFrom = Date.now() / 1000; await putJ(env, 'cfg', cfg); return say(env, '누적 R을 지금부터 다시 셀게요. (지난 기록은 일지에 그대로 있어요)'); }
     return say(env, `누적 ${usd(cfg._rs.cum)} (${cfg._rs.net === 'live' ? '실계좌' : '테스트넷'}) · −${cumCap().toFixed(2)} USD면 자동 진입 멈춤. 다시 세려면 '/누적 초기화 확인'`);
   }
