@@ -448,7 +448,7 @@ b.ok{color:#22c55e}b.bad{color:#ef4444}b.warn{color:#f0b429}.f13{padding:6px 0;b
     <div id="scList" style="margin-top:8px"></div>
   </div>
   <div class="card">
-    <div class="row sb"><h2 style="margin:0">기계 시나리오 <span class="tr wait">큰 틀까지 · 미검증</span></h2><div class="row" style="gap:6px"><select id="mcC"><optgroup label="코인"><option>BTC_USDT</option><option>ETH_USDT</option><option>SOL_USDT</option><option>XRP_USDT</option><option>DOGE_USDT</option></optgroup><optgroup label="주식·지수 (Gate 무기한)"><option>NAS100_USDT</option><option>SPX500_USDT</option><option>QQQ_USDT</option><option>NVDA_USDT</option><option>TSLA_USDT</option><option>SAMSUNG_USDT</option><option>SKHYNIX_USDT</option><option>XAU_USDT</option></optgroup><optgroup label="국장·미장 (일봉)" id="mcDDg"><option value="kr:005930">삼성전자</option><option value="kr:000660">SK하이닉스</option></optgroup></select><input id="mcCode" placeholder="국장 6자리 / 미장 티커" style="width:150px"><button class="btn sm" id="mcCodeGo">보기</button><button class="btn sm" id="mcRun">다시 계산</button></div></div>
+    <div class="row sb"><h2 style="margin:0">기계 시나리오 <span class="tr wait">큰 틀까지 · 미검증</span></h2><div class="row" style="gap:6px"><select id="mcC"><optgroup label="코인"><option>BTC_USDT</option><option>ETH_USDT</option><option>SOL_USDT</option><option>XRP_USDT</option><option>DOGE_USDT</option></optgroup><optgroup label="주식·지수 (Gate 무기한)"><option>NAS100_USDT</option><option>SPX500_USDT</option><option>QQQ_USDT</option><option>NVDA_USDT</option><option>TSLA_USDT</option><option>SAMSUNG_USDT</option><option>SKHYNIX_USDT</option><option>XAU_USDT</option></optgroup><optgroup label="국장·미장 (일봉)" id="mcDDg"><option value="kr:005930">삼성전자</option><option value="kr:000660">SK하이닉스</option><option value="lg:KS11">코스피 (주봉)</option><option value="lg:SOXX">미국 반도체지수 SOXX (주봉)</option></optgroup></select><input id="mcCode" placeholder="국장 6자리 / 미장 티커" style="width:150px"><button class="btn sm" id="mcCodeGo">보기</button><button class="btn sm" id="mcRun">다시 계산</button></div></div>
     <div id="mcBox" style="margin-top:8px"></div>
   </div>
   <div class="card">
@@ -3025,8 +3025,8 @@ function scCardHTML(x,B,next){const sc=x.sc,Z=scZones(sc),last=B.length?B[B.leng
    <div class="row" style="gap:10px;margin-top:6px;font-size:12.5px"><label><input type="checkbox" data-scinv="${esc(x.id)}" ${man.inv?'checked':''}> 무효화 났음(직접 확인)</label>${String(x.id).startsWith('b')?'':`<button class="btn sm" data-scdel="${esc(x.id)}">지우기</button>`}</div>`}}
 /* 기계 시나리오(큰 틀까지): 자리 고르기는 빼고 — 큰 틀 · 지금 위치 · 프레임 방향 · 근거 선 값과 겹침 */
 function mcC(){const v=($('#mcC')&&$('#mcC').value)||'BTC_USDT';return v}
-function mcIsDD(){return /^(kr|us):/.test(mcC())}
-async function mcDD(){const [m,code]=mcC().split(':');const j=await getJSON(DRDATA+m+'/'+code+'.json?t='+Math.floor(Date.now()/600e3));
+function mcIsDD(){return /^(kr|us|lg):/.test(mcC())}
+async function mcDD(){const [m,code]=mcC().split(':');const j=await getJSON(DRDATA+(m==='lg'?'long':m)+'/'+code+'.json?t='+Math.floor(Date.now()/600e3));if(m==='lg'){j.name=({KS11:'코스피',SOXX:'미국 반도체지수 SOXX'})[code]||code;j.v=j.v||j.c.map(()=>0)}
   const D=j.d.map((d,i)=>({time:Date.parse(d+'T00:00:00Z')/1000,open:+j.o[i],high:+j.h[i],low:+j.l[i],close:+j.c[i],volume:+j.v[i]})).filter(b=>isFinite(b.close)&&b.close>0&&isFinite(b.high)&&isFinite(b.low));D.name=j.name||code;return D}
 function toWeek(D){const m=new Map();for(const b of D){const d=new Date(b.time*1000),k=b.time-((d.getUTCDay()+6)%7)*86400,x=m.get(k);if(!x)m.set(k,{...b,time:k});else{x.high=Math.max(x.high,b.high);x.low=Math.min(x.low,b.low);x.close=b.close}}return[...m.values()]}
 async function mcBars(tf,limit){const j=await getJSON(`${GATE}candlesticks?contract=${encodeURIComponent(mcC())}&interval=${tf}&limit=${limit}`);
@@ -3080,14 +3080,14 @@ async function machScen(){
       C.sort((x,y)=>x.p-y.p);const G=[];for(const c of C){const g=G[G.length-1];if(g&&c.p/g.lo-1<=0.03){g.it.push(c);g.hi=c.p}else G.push({lo:c.p,hi:c.p,it:[c]})}
       lv={C,A,Bl,B2:B2?B2.low:null,B2t:B2?fd(B2.time):null,At:fd(Wk[ai].time),Bt:fd(lo0.time),G:G.filter(g=>new Set(g.it.map(x=>x.n.split(' ')[0])).size>=2).sort((x,y)=>y.it.length-x.it.length).slice(0,6).sort((x,y)=>y.lo-x.lo)}}}catch(e){}
   // 과거 큰 하락으로 본 바닥 구간(모든 종목): 주봉에서 고점 대비 th 넘게 빠진 하락들
-  let dds=null;try{const Wk=W.slice(0,-1),th=/^(NAS100|SPX500|QQQ)_|^(GSPC|NDX|SPY|QQQ)$/.test(mcC().replace(/^(kr|us):/,''))?0.2:0.3;const ev=[];let pk=Wk[0],tr=null,st='up';
+  let dds=null;try{const Wk=W.slice(0,-1),th=/^(NAS100|SPX500|QQQ)_|^(GSPC|NDX|SPY|QQQ|KS11|SOXX)$/.test(mcC().replace(/^(kr|us|lg):/,''))?0.2:0.3;const ev=[];let pk=Wk[0],tr=null,st='up';
     let ti=Math.max(0,Wk.length-104);for(let i=ti;i<Wk.length;i++)if(Wk[i].high>Wk[ti].high)ti=i;const TOP=Wk[ti];
     for(const b of Wk.slice(0,ti)){if(st==='up'){if(b.high>pk.high)pk=b;else if(b.low<pk.high*(1-th)){st='dn';tr=b}}else{if(b.low<tr.low)tr=b;else if(b.high>tr.low*(1+th)){ev.push({pk:pk.high,pt:pk.time,tr:tr.low,tt:tr.time,dd:tr.low/pk.high-1});st='up';pk=b}}}
     let mlo=null;for(const b of Wk.slice(ti))if(!mlo||b.low<mlo.low)mlo=b;
     const cur={pk:TOP.high,pt:TOP.time,tr:mlo.low<TOP.high*0.97?mlo.low:null,tt:mlo.time,dd:Wk[Wk.length-1].close/TOP.high-1};
     if(ev.length>=2){const A=ev.slice(-6),ds=A.map(e=>e.dd).sort((x,y)=>x-y),md=ds[Math.floor(ds.length/2)],days=A.map(e=>(e.tt-e.pt)/86400).sort((x,y)=>x-y);
       const lo2=Math.min(...Wk.slice(Math.max(0,ti-104),ti).map(b=>b.low)),run=TOP.high/lo2;
-      dds={th,ev:A,cur,lo2,run,md,mn:ds[0],mx:ds[ds.length-1],dmed:days[Math.floor(days.length/2)],zone:[cur.pk*(1+ds[0]),cur.pk*(1+md),cur.pk*(1+ds[ds.length-1])]}}}catch(e){}
+      dds={th,ev:A,cur,lo2,run,hot:run>=(th<0.25?2.5:5),md,mn:ds[0],mx:ds[ds.length-1],dmed:days[Math.floor(days.length/2)],zone:[cur.pk*(1+ds[0]),cur.pk*(1+md),cur.pk*(1+ds[ds.length-1])]}}}catch(e){}
   const ph=[];try{if(dds){const Wk=W.slice(0,-1);for(let i=4;i<Wk.length-4;i++){if(Wk[i].time>=dds.cur.pt)break;const w=Wk.slice(i-4,i+5);if(Wk[i].high===Math.max(...w.map(b=>b.high)))ph.push({p:Wk[i].high,t:Wk[i].time})}}}catch(e){}
   let sib=null;if(/SAMSUNG|SKHYNIX|005930|000660/.test(mcC())){sib=[];for(const[k,n]of[['KS11','코스피'],['SOXX','미국 반도체(SOXX)'],['NDX','나스닥100']]){try{const j=await getJSON(DRDATA+'long/'+k+'.json?t='+Math.floor(Date.now()/3600e3));const H=j.h.slice(-104),C=j.c[j.c.length-1],P=Math.max(...H),pi=H.indexOf(P);sib.push({n,dd:(C/P-1)*100,pk:P,pt:j.d[j.d.length-104+pi]})}catch(e){}}}
   const piv=[];for(let i=4;i<Wc.length-4;i++){const w=Wc.slice(i-4,i+5);if(Wc[i].high===Math.max(...w.map(b=>b.high)))piv.push({p:Wc[i].high,t:Wc[i].time,k:'주봉 고점'});if(Wc[i].low===Math.min(...w.map(b=>b.low)))piv.push({p:Wc[i].low,t:Wc[i].time,k:'주봉 저점'})}
@@ -3123,27 +3123,27 @@ function machFinalHTML(M){const F=machFinal(M);if(!F)return'';const K=v=>v>=1000
    ${M.cyc?`<div class="mut" style="font-size:12.5px;margin-top:6px">바닥 시간 창(지난 사이클 363~410일): ${M.cyc.w1} ~ ${M.cyc.w2} · 이번 최저 ${K(M.cyc.low)} (${M.cyc.dd.toFixed(0)}%)</div>`:''}</div>`}
 function machBuyPlan(M){const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':Math.round(v).toLocaleString();let pk,lv,low,src;
   if(M.cyc){pk=M.cyc.ath;const tr=-0.73;lv=[tr+0.08,tr,tr-0.08];low=M.cyc.low;src='사이클 하락폭 추세(−73%)와 ±8%p'}
-  else if(M.dds&&M.dds.run>=5){pk=M.dds.cur.pk;const r=M.dds.run;lv=[0.6,0.5,0.4].map(k=>Math.pow(r,k-1)-1);low=M.dds.cur.tr||M.last;src=`급등 뒤 방식 — 2년 저점 ${K(M.dds.lo2)}에서 ${r.toFixed(1)}배 오른 만큼의 60%·50%·40%가 남는 가격`}
+  else if(M.dds&&M.dds.hot){pk=M.dds.cur.pk;const r=M.dds.run;lv=[0.6,0.5,0.4].map(k=>Math.pow(r,k-1)-1);low=M.dds.cur.tr||M.last;src=`급등 뒤 방식 — 2년 저점 ${K(M.dds.lo2)}에서 ${r.toFixed(1)}배 오른 만큼의 60%·50%·40%가 남는 가격`}
   else if(M.dds){pk=M.dds.cur.pk;lv=[M.dds.md,M.dds.mn,M.dds.mn-0.10];low=M.dds.cur.tr||M.last;src='이 종목 과거 큰 하락폭의 중간·최대·최대−10%p'}
   else return'';
   const P=lv.map(l=>pk*(1+l));let snapT=null;
-  if(!M.cyc&&M.ph&&!(M.dds&&M.dds.run>=5)){const c=M.ph.filter(x=>x.p>=P[1]*0.97&&x.p<=P[0]*1.03).sort((a,b)=>b.p-a.p)[0];if(c){P[1]=c.p;lv[1]=c.p/pk-1;snapT=new Date(c.t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'})}}
+  if(!M.cyc&&M.ph&&!(M.dds&&M.dds.hot)){const c=M.ph.filter(x=>x.p>=P[1]*0.97&&x.p<=P[0]*1.03).sort((a,b)=>b.p-a.p)[0];if(c){P[1]=c.p;lv[1]=c.p/pk-1;snapT=new Date(c.t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'})}}
   const st=P.map(p=>low<=p*1.002);
   return`<div style="border:1px solid #f0b42955;border-radius:10px;padding:10px 12px;margin:0 0 10px;background:rgba(240,180,41,.05)">
    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>장기 분할 매수 계획</b><span class="mut" style="font-size:12px">고점 ${K(pk)} 기준 · ${src}</span></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">${P.map((p,i)=>`<div class="stat" style="flex:1;min-width:140px"><small>${i+1}차 (1/3) · 고점 ${(lv[i]*100).toFixed(0)}%${i===1&&snapT?' · 전 고점 '+snapT:''}</small><b>${K(p)}</b><span class="${st[i]?'ok':'mut'}" style="font-size:12px;display:block">${st[i]?'도달함':'아직 — 지금가에서 '+((p/M.last-1)*100).toFixed(0)+'%'}</span></div>`).join('')}</div>
    <div style="font-size:13px">못 채운 몫: 1차 체결 26주 뒤 그때 가격에 마저 삼. 1차도 안 오면 고점 −20%에서 전부.</div>
-   ${(M.dds&&M.dds.run>=5&&!M.cyc)?`<div class="mut" style="font-size:12.5px;margin-top:4px">2년에 5배 넘게 오른 뒤라 '과거 하락폭' 대신 '오른 만큼 되돌림'으로 잡음 — 그때그때의 한국 주도주(폐지 종목 포함, 2005~) 급등 뒤 꼭대기 188번: 이 방식이 과거하락폭 방식보다 나은 경우 169번, 한 번에 사기보다 나은 경우 181번. <b style="color:var(--warn,#e0a040)">그래도 3년 뒤 수익 중간값 −44%(과거하락폭 −63%, 한 번에 −74%), 이익 본 경우 16%뿐</b> — 개별 주도주는 '덜 잃는 법'이지 '버는 법'이 아님. 지수·BTC와 다름.</div>`:''}
-   ${(!M.cyc&&M.dds&&!(M.dds.run>=5)&&((M.dds.cur.tr||M.last)/pk-1)<M.dds.mn)?`<div style="font-size:12.5px;margin-top:4px;color:var(--warn,#e0a040)">이번 하락(꼭대기 ${new Date(M.dds.cur.pt*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'})} 이후 최저 ${(((M.dds.cur.tr||M.last)/pk-1)*100).toFixed(0)}%)이 과거 최대 하락(${(M.dds.mn*100).toFixed(0)}%)보다 깊음 — 과거 시험에서 이 계획이 바닥을 못 담은 경우가 바로 이런 '전례 없는 폭락'이었음.</div>`:''}
-   ${(M.cyc||(M.dds&&M.dds.run>=5))?'':'<div class="mut" style="font-size:12.5px;margin-top:4px">2차는 1·2차 사이에 옛 꼭대기(전 고점)가 있으면 그 가격으로 맞춤 — 과거 14번(코인 제외)에서 3년 수익 중간값 +29% → +38.5%, 한 번에 사기(+23%)보다 나은 경우 10 → 11번.</div>'}
+   ${(M.dds&&M.dds.hot&&!M.cyc)?`<div class="mut" style="font-size:12.5px;margin-top:4px">2년에 ${M.dds.th<0.25?'2.5배(지수 기준)':'5배'} 넘게 오른 뒤라 '과거 하락폭' 대신 '오른 만큼 되돌림'으로 잡음 — ${M.dds.th<0.25?'지수 급등 뒤 꼭대기(코스피 2000, 나스닥 2000, S&P 1933, 반도체지수 2004·2011·2022) 끝난 6번 중 4번 이 방식이 나음, 1번 같음, 1번 못함. ':''}${M.dds.th<0.25?'':`그때그때의 한국 주도주(폐지 종목 포함, 2005~) 급등 뒤 꼭대기 188번: 이 방식이 과거하락폭 방식보다 나은 경우 169번, 한 번에 사기보다 나은 경우 181번. <b style="color:var(--warn,#e0a040)">그래도 3년 뒤 수익 중간값 −44%(과거하락폭 −63%, 한 번에 −74%), 이익 본 경우 16%뿐</b> — 개별 주도주는 '덜 잃는 법'이지 '버는 법'이 아님. 지수·BTC와 다름.`}</div>`:''}
+   ${(!M.cyc&&M.dds&&!(M.dds.hot)&&((M.dds.cur.tr||M.last)/pk-1)<M.dds.mn)?`<div style="font-size:12.5px;margin-top:4px;color:var(--warn,#e0a040)">이번 하락(꼭대기 ${new Date(M.dds.cur.pt*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'})} 이후 최저 ${(((M.dds.cur.tr||M.last)/pk-1)*100).toFixed(0)}%)이 과거 최대 하락(${(M.dds.mn*100).toFixed(0)}%)보다 깊음 — 과거 시험에서 이 계획이 바닥을 못 담은 경우가 바로 이런 '전례 없는 폭락'이었음.</div>`:''}
+   ${(M.cyc||(M.dds&&M.dds.hot))?'':'<div class="mut" style="font-size:12.5px;margin-top:4px">2차는 1·2차 사이에 옛 꼭대기(전 고점)가 있으면 그 가격으로 맞춤 — 과거 14번(코인 제외)에서 3년 수익 중간값 +29% → +38.5%, 한 번에 사기(+23%)보다 나은 경우 10 → 11번.</div>'}
    <div class="mut" style="font-size:12.5px;margin-top:6px">과거 시험(큰 꼭대기 17번 — 나스닥·코스피·삼전·하닉·BTC): 이 계획이 '고점 −20%에서 한 번에 사기'보다 3년 뒤 수익이 높았던 경우 <b>13/17</b>, 중간값 +31% vs +27%. 평균 단가는 바닥보다 36% 위 vs 98% 위. 크게 이긴 건 BTC(2017 +227% vs +37%, 2021 +352% vs +63%)와 2026 폭락(손실 −11~−21% vs −30~−49%), 진 건 2020 나스닥처럼 V자로 빨리 오른 경우(+27% vs +77%). 바닥 가격을 맞히는 게 아니라 '어디서 나눠 살지'를 정하는 용도예요.</div></div>`}
 function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString(),K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':f(v);
   let big='';
   if(M.cyc){const c=M.cyc,inZ=c.low<=c.z2&&c.low>=c.z1;big=`장기 바닥 구간 <b>${K(c.z1)} ~ ${K(c.z2)}</b> (지난 사이클 하락폭으로 계산). 이번 최저 ${K(c.low)}${inZ?' → <b>이미 그 안</b>: 장투는 모으는 구간, 단타는 박스 끝에서만':c.low>c.z2?' → 아직 그 위':' → 그 아래까지 내려감'}.`}
   else{const gs=M.lv?M.lv.G.filter(g=>g.hi<M.last*0.92).sort((a,b)=>b.it.length-a.it.length||b.lo-a.lo).slice(0,2).sort((a,b)=>b.lo-a.lo):[],z=M.dds&&M.dds.zone;
     big=(gs.length?`크게 빠질 때 바닥 후보 ${gs.map(g=>`<b>${K(g.lo)}${g.hi>g.lo*1.005?' ~ '+K(g.hi):''}</b> (${g.it.length}가지 장기 선)`).join(' · ')}`:'장기 바닥 후보는 장기 주봉 자료가 들어오면 계산돼요')+(z?` · 과거 큰 하락폭으로는 ${K(z[2])} ~ ${K(z[0])}`:'')+'.'}
-  {let pk,lv;if(M.cyc){pk=M.cyc.ath;lv=[-0.65,-0.73,-0.81]}else if(M.dds&&M.dds.run>=5){pk=M.dds.cur.pk;lv=[0.6,0.5,0.4].map(k=>Math.pow(M.dds.run,k-1)-1)}else if(M.dds){pk=M.dds.cur.pk;lv=[M.dds.md,M.dds.mn,M.dds.mn-0.1]}
-   if(pk&&!M.cyc&&M.ph&&!(M.dds&&M.dds.run>=5)){const P0=pk*(1+lv[0]),P1=pk*(1+lv[1]),c=M.ph.filter(x=>x.p>=P1*0.97&&x.p<=P0*1.03).sort((a,b)=>b.p-a.p)[0];if(c)lv[1]=c.p/pk-1}
+  {let pk,lv;if(M.cyc){pk=M.cyc.ath;lv=[-0.65,-0.73,-0.81]}else if(M.dds&&M.dds.hot){pk=M.dds.cur.pk;lv=[0.6,0.5,0.4].map(k=>Math.pow(M.dds.run,k-1)-1)}else if(M.dds){pk=M.dds.cur.pk;lv=[M.dds.md,M.dds.mn,M.dds.mn-0.1]}
+   if(pk&&!M.cyc&&M.ph&&!(M.dds&&M.dds.hot)){const P0=pk*(1+lv[0]),P1=pk*(1+lv[1]),c=M.ph.filter(x=>x.p>=P1*0.97&&x.p<=P0*1.03).sort((a,b)=>b.p-a.p)[0];if(c)lv[1]=c.p/pk-1}
    if(pk){big=`장기 분할 매수 1차 <b>${K(pk*(1+lv[0]))}</b> · 2차 <b>${K(pk*(1+lv[1]))}</b> · 3차 <b>${K(pk*(1+lv[2]))}</b> <span class="mut">(바닥 맞히기 아님 — 나눠 살 자리)</span>`}}
   if(false){const F=machFinal(M);if(F&&F.Z.length)big=`최종 뷰(크게 빠질 때) <b>${F.Z.map(g=>K(g.lo)+(g.hi>g.lo*1.005?'~'+K(g.hi):'')+' ('+g.k+'가지 겹침)').join(' · ')}</b>`+(M.cyc?` — 이번 최저 ${K(M.cyc.low)}${M.cyc.low<=M.cyc.z2&&M.cyc.low>=M.cyc.z1?', 이미 그 구간 안: 장투는 모으고 단타는 박스 끝에서':''}`:'')}
   const R=PL.R1,S=PL.S1||{p:M.box.lo,why:'박스 하단'};
