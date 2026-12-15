@@ -24,7 +24,7 @@
 
 const GATE = 'https://api.gateio.ws/api/v4/futures/usdt/';
 const FM = 0.0002, FT = 0.0005;
-const DEF = { seed: 1000, risk: 1, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 96, cprR: 0.7, testR: 1, auto: 'off', autoMax: 3, autoLoss: 2 };
+const DEF = { seed: 1000, risk: 1, r1: 10, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 96, cprR: 0.7, testR: 1, auto: 'off', autoMax: 3, autoLoss: 2 };
 
 export default {
   async fetch(req, env, ctx) {
@@ -147,11 +147,21 @@ async function morning(env, cfg, Z, now) {
 /* ---------- 저장소 ---------- */
 const getJ = async (env, k, d) => { const v = await env.DR.get(k); return v ? JSON.parse(v) : d; };
 const putJ = (env, k, v) => env.DR.put(k, JSON.stringify(v));
+/* 동령 규칙 원장(프로젝트 문서 00_동령규칙_원장)을 봇에 강제 — 12/15 2번 채팅
+ *  1R = 10 USD 정액 (시드와 무관, 낮추기만 가능) · 하루 최대 3건 · 하루 −2R 정지 (늘리기 불가, 줄이기만)
+ *  3연패 → 1R 절반 (같은 계좌(테스트넷/실계좌) 끝난 매매 마지막 3건이 모두 손실이면. 한 번 이기면 풀림 — 원장에 해제 조건이 없어 이렇게 해석)
+ *  누적 −15R → 자동 진입 멈춤 (같은 계좌, /누적 초기화 확인 뒤부터 다시 셈) */
+const RULE = { r1: 10, max: 3, loss: 2, cum: -15 };
 const cfgOf = async env => {
   const c = Object.assign({}, DEF, await getJ(env, 'cfg', {}));
   if (c.life === 72 && !c.lifeSet) c.life = 96;   // 예전 저장값(72시간) → 4일로 (백테스트: 4일이 건수 2배, 건당 수익 유지)
+  c.r1 = Math.min(+c.r1 || RULE.r1, RULE.r1); c.autoMax = Math.min(+c.autoMax || RULE.max, RULE.max); c.autoLoss = Math.min(+c.autoLoss || RULE.loss, RULE.loss);
+  const net = isLive(env) ? 'live' : 'test', T = (await getJ(env, 'trades', [])).filter(t => t.st === 'done' && (t.net || 'test') === net && isFinite(t.R));
+  const last3 = T.slice(-3), cum = T.filter(t => (t.tout || t.tin || 0) >= (c.cumFrom || 0)).reduce((a, t) => a + t.R, 0);
+  Object.defineProperty(c, '_rs', { value: { half: last3.length === 3 && last3.every(t => t.R < 0), cum, net }, enumerable: false });   // 저장 안 됨
   return c;
 };
+const r1Of = cfg => cfg.r1 * (cfg._rs && cfg._rs.half ? 0.5 : 1);
 
 /* ---------- 메시지 처리 ---------- */
 async function onMessage(env, m) {
@@ -163,8 +173,10 @@ async function onMessage(env, m) {
   const cfg = await cfgOf(env);
   const cmd = text.split(/\s+/);
   if (/^\/(도움|help)$/.test(cmd[0])) return say(env, HELP);
-  if (/^\/(시드|seed)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.seed = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `시드 ${cfg.seed} USDT · 1R = ${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT`); }
-  if (/^\/(리스크|risk)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.risk = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `1R = 시드의 ${cfg.risk}% = ${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT`); }
+  if (/^\/(시드|seed)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.seed = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `시드 ${cfg.seed} USDT (증거금·레버리지 계산용) · 1R은 시드와 상관없이 ${cfg.r1} USD 정액 (동령 규칙 원장)`); }
+  if (/^\/(리스크|risk|1R|1r)$/.test(cmd[0]) && +cmd[1] > 0) {
+    if (+cmd[1] > RULE.r1) return say(env, `1R은 원장상 ${RULE.r1} USD가 최대예요 — 올리려면 원장부터 바꿔야 해요 (계좌 늘리는 조건: 30건 이상·건당 +0.2R 이상·위반 10% 이하·−15R 미도달).`);
+    cfg.r1 = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `1R = ${cfg.r1} USD 정액`); }
   if (/^\/(반대|ctr)$/.test(cmd[0]) && ['half', 'full', 'block', '½', '1', '막기'].includes(cmd[1])) {
     cfg.ctr = { '½': 'half', '1': 'full', '막기': 'block' }[cmd[1]] || cmd[1]; await putJ(env, 'cfg', cfg);
     return say(env, `날봉 반대 방향 자리: ${{ half: '½R', full: '1R', block: '알림 안 함' }[cfg.ctr]}`);
@@ -182,7 +194,11 @@ async function onMessage(env, m) {
   if (/^\/(아침|hb)$/.test(cmd[0]) && cmd[1] !== undefined && +cmd[1] >= 0 && +cmd[1] <= 23) { cfg.hb = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `아침 생존 알림: 매일 ${cfg.hb}시 (한국 시간)`); }
   if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
   if (/^\/(유효|life)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.life = +cmd[1]; cfg.lifeSet = true; await putJ(env, 'cfg', cfg); return say(env, `새로 등록하는 자리는 ${cfg.life}시간 동안 감시해요.`); }
-  if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 1R ${cfg.risk}% (${(cfg.seed * cfg.risk / 100).toFixed(2)} USDT) · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ${cfg.testR < 1 ? '½R' : '1R'} · ${cfg.c}`);
+  if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 1R ${r1Of(cfg).toFixed(2)} USD 정액${cfg._rs.half ? ' (3연패 → 절반)' : ''} · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ${cfg.testR < 1 ? '½R' : '1R'} · ${cfg.c}`);
+  if (cmd[0] === '/누적') {   // 원장: −15R이면 멈춤 → 1개월 쉬고 복기 뒤 다시. 테스트넷→실계좌로 넘어갈 때도 씀
+    if (cmd[1] === '초기화' && cmd[2] === '확인') { cfg.cumFrom = Date.now() / 1000; await putJ(env, 'cfg', cfg); return say(env, '누적 R을 지금부터 다시 셀게요. (지난 기록은 일지에 그대로 있어요)'); }
+    return say(env, `누적 ${cfg._rs.cum >= 0 ? '+' : ''}${cfg._rs.cum.toFixed(2)}R (${cfg._rs.net === 'live' ? '실계좌' : '테스트넷'}) · −15R이면 자동 진입 멈춤. 다시 세려면 '/누적 초기화 확인'`);
+  }
   if (/^\/(자동|auto|정지|청산)$/.test(cmd[0])) return autoCmd(env, cfg, cmd);
   const Z = await getJ(env, 'zones', []);
   if (/^\/(자리|list)$/.test(cmd[0])) return say(env, Z.length ? Z.map(zLine).join('\n') : '등록된 자리가 없어요.');
@@ -326,7 +342,7 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 /녹색선 — 1H·4H·날봉 SAFE 녹색선 값 · /녹색선 숏 → 자리로 넣기 (매시 따라감)
 /내자리 롱 57500 58000 메모 — 내가 그린 자리 (강사 자리와 따로 표시)
 /무효 3 68400 — 3번 자리의 무효화선(기준선 — 깨지면 새 진입 안 함, 손절은 그 1% 바깥 하드) 직접 지정
-/시드 1000 · /리스크 1 — 1R 정하기
+/시드 3685 — 증거금 계산용 · /1R 10 — 1R 정액(원장 최대 10 USD, 낮추기만)
 /반대 ½ | 1 | 막기 — 날봉 반대 방향 자리 크기
 /기록 3 — 3번 자리 공부방용 기록 초안 (2강 형식)
 /유효 96 — 새 자리 감시 시간(시간)
@@ -567,7 +583,7 @@ function sheet(z, mk, cfg, Z, mode, entryPx, opt = {}) {
     if ((E - far) * d < 0) return { pass: true, text: `손익비 부족 — 손절(${f(SL)}, ${st.why})로는 자리 먼 끝 ${f(far)}에서 들어가도 첫 반대 자리 ${f(opp[0])}까지 1.5R이 안 나와요. 패스.` };
   }
   const ctr = !mk.allow.includes(z.sd);                          // 날봉 반대 방향이거나 날봉 쉼(판정 중)이면 줄인 R
-  const mult = Math.min(ctr ? (cfg.ctr === 'full' ? 1 : 0.5) : 1, opt.cap || 1), R1 = cfg.seed * cfg.risk / 100 * mult;
+  const mult = Math.min(ctr ? (cfg.ctr === 'full' ? 1 : 0.5) : 1, opt.cap || 1), R1 = r1Of(cfg) * mult;
   const fe = mode === 'limit' ? FM : FT, lossU = (E - SL) * d + fe * E + FT * SL;
   if (!((E - SL) * d > 0) || !(lossU > 0)) return { pass: true, text: `(손절 ${f(SL)}이 진입가 ${f(E)}의 잘못된 쪽이에요 — 이미 구조가 깨진 자리일 수 있어요. 패스)` };
   const risk = Math.abs(E - SL);
@@ -737,6 +753,7 @@ async function autoStatus(env, cfg) {
   return [`자동매매: ${cfg.auto === 'on' ? '켜짐 ✅' : '꺼짐 ⏸'} · ${net}`,
     `키: ${env.GATE_KEY && env.GATE_SECRET ? '있음' : '없음 ⚠ (GATE_KEY·GATE_SECRET)'}`,
     `오늘 ${D.n}/${cfg.autoMax}건 · ${D.R >= 0 ? '+' : ''}${D.R.toFixed(2)}R (−${cfg.autoLoss}R이면 그날 정지)`,
+    `1R ${r1Of(cfg).toFixed(2)} USD 정액${cfg._rs.half ? ' — 3연패라 절반 (한 번 이기면 풀림)' : ''} · 누적 ${cfg._rs.cum >= 0 ? '+' : ''}${cfg._rs.cum.toFixed(2)}R (${cfg._rs.net === 'live' ? '실계좌' : '테스트넷'} 끝난 매매, −15R이면 멈춤)`,
     A ? `진행 중: ${A.sd} ${A.cts}계약 · 진입 ${fmt(A.E)} · 손절 ${fmt(A.SL)} · 1차 ${fmt(A.tp1)} · 2차 ${fmt(A.tp2)} · ${A.ph === 'tp1' ? '1차 익절 후 본절 대기' : A.ph}` : '진행 중인 자동 매매 없음',
   ].join('\n');
 }
@@ -751,6 +768,7 @@ async function autoEnter(env, cfg, z, sh, mk) {
   const D = await autoDay(env);
   if (D.n >= cfg.autoMax) return rep(`오늘 ${D.n}건 다 써서 패스 (하루 ${cfg.autoMax}건).`);
   if (D.R <= -cfg.autoLoss) return rep(`오늘 ${D.R.toFixed(2)}R — 손실 한도라 그날 정지.`);
+  if (cfg._rs.cum <= RULE.cum) return rep(`누적 ${cfg._rs.cum.toFixed(2)}R — 원장의 −15R 멈춤 규칙이라 자동 진입 안 해요. 1개월 쉬고 복기 뒤 '/누적 초기화 확인'.`);
   try {
     const pos = await gPos(env, c);
     if (pos.size !== 0) return rep(`거래소에 이미 포지션(${pos.size}계약)이 있어서 패스. 손으로 연 포지션은 봇이 안 건드려요.`);
@@ -858,6 +876,8 @@ async function autoCmd(env, cfg, cmd) {
   const a = cmd[0] === '/정지' ? '끄기' : cmd[0] === '/청산' ? '청산' : (cmd[1] || '');
   if (a === '켜기' || a === 'on') { cfg.auto = 'on'; await putJ(env, 'cfg', cfg); return say(env, `자동매매 켰어요.\n${await autoStatus(env, cfg)}`); }
   if (a === '끄기' || a === 'off') { cfg.auto = 'off'; await putJ(env, 'cfg', cfg); return say(env, `자동매매 껐어요 — 새 주문은 안 넣어요. 진행 중인 포지션의 손절·익절 주문은 거래소에 그대로 있어요 (/청산 으로 전부 정리).`); }
+  if (a === '건수' && +cmd[2] > RULE.max) return say(env, `하루 최대는 원장상 ${RULE.max}건이에요 (줄이기만 돼요).`);
+  if (a === '손실' && +cmd[2] > RULE.loss) return say(env, `하루 손실 한도는 원장상 −${RULE.loss}R이에요 (줄이기만 돼요).`);
   if (a === '건수' && +cmd[2] > 0) { cfg.autoMax = +cmd[2]; await putJ(env, 'cfg', cfg); return say(env, `하루 최대 ${cfg.autoMax}건`); }
   if (a === '손실' && +cmd[2] > 0) { cfg.autoLoss = +cmd[2]; await putJ(env, 'cfg', cfg); return say(env, `하루 손실 −${cfg.autoLoss}R이면 그날 정지`); }
   if (a === '실계좌') {
