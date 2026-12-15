@@ -9,9 +9,18 @@ EK = os.environ.get("ECOS_KEY", "").strip()
 print("RONE len", len(RK), "ECOS len", len(EK))
 R = "https://www.reb.or.kr/r-one/openapi/"
 
+import socket, subprocess
+for h in ("www.reb.or.kr", "reb.or.kr", "ecos.bok.or.kr", "www.data.go.kr"):
+    try: print("DNS", h, socket.gethostbyname(h))
+    except Exception as e: print("DNS", h, "FAIL", e)
+print(subprocess.run("dig +short www.reb.or.kr @8.8.8.8; dig +short www.reb.or.kr @1.1.1.1", shell=True, capture_output=True, text=True).stdout)
+
 def rone(ep, **p):
     p.update({"KEY": RK, "Type": "json"})
-    r = requests.get(R + ep, params=p, timeout=40)
+    try:
+        r = requests.get(R + ep, params=p, timeout=40)
+    except Exception as e:
+        print("RONE FAIL", type(e).__name__); return {}
     try:
         return r.json()
     except Exception:
@@ -41,7 +50,8 @@ if allt: print("keys:", list(allt[0].keys()))
 
 print("===== ECOS")
 def ecos(path):
-    r = requests.get(f"https://ecos.bok.or.kr/api/{path}", timeout=40)
+    try: r = requests.get(f"https://ecos.bok.or.kr/api/{path}", timeout=40)
+    except Exception as e: print("ECOS FAIL", type(e).__name__); return {}
     try: return r.json()
     except Exception: print("ECOS non-json", r.status_code, r.text[:300]); return {}
 j = ecos(f"StatisticTableList/{EK}/json/kr/1/2000/")
