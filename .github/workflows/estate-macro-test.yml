@@ -8,6 +8,9 @@ on:
       mcap:
         description: "F2 0단계 시총·거래대금 받기 시험 (probe / 비우면 안 함)"
         default: ""
+      fsc:
+        description: "금융위 주식시세 V2 시험 호출 (probe / 비우면 안 함)"
+        default: ""
 jobs:
   t:
     runs-on: ubuntu-latest
@@ -29,3 +32,7 @@ jobs:
       - if: ${{ always() && inputs.mcap != '' }}
         working-directory: collect
         run: python research/mcap_probe.py
+      - if: ${{ always() && inputs.fsc != '' }}
+        working-directory: collect
+        env: {DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}"}
+        run: python research/fsc_probe.py
