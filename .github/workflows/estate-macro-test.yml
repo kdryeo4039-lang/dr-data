@@ -5,6 +5,9 @@ on:
       a2:
         description: "A2 단계 (inventory / 비우면 안 함)"
         default: ""
+      mcap:
+        description: "F2 0단계 시총·거래대금 받기 시험 (probe / 비우면 안 함)"
+        default: ""
 jobs:
   t:
     runs-on: ubuntu-latest
@@ -23,3 +26,6 @@ jobs:
         working-directory: collect
         env: {RONE_KEY: "${{ secrets.RONE_KEY }}"}
         run: python research/a2_regions.py ${{ inputs.a2 }}
+      - if: ${{ always() && inputs.mcap != '' }}
+        working-directory: collect
+        run: python research/mcap_probe.py
