@@ -7,7 +7,9 @@ import os
 import requests
 
 K = os.environ.get("DATA_GO_KR_KEY", "").strip()
-URL = "https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2"
+URLS = ["https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2",
+        "https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2"]
+URL = URLS[0]
 
 
 def call(**p):
@@ -16,6 +18,9 @@ def call(**p):
     r = requests.get(URL, params=q, timeout=60)
     try:
         j = r.json()
+        if r.status_code != 200 or "response" not in j:
+            t = r.text[:200]
+            return r.status_code, None, t.replace(K, "***") if K else t
     except Exception:
         return r.status_code, None, r.text[:200].replace(K, "***") if K else r.text[:200]
     return r.status_code, j, None
@@ -30,9 +35,16 @@ def body(j):
 
 
 def main():
+    global URL
     print(f"[키] {'있음' if K else '없음'}, 길이 {len(K)}", flush=True)
     if not K:
         return
+    for u in URLS:
+        URL = u
+        s, j, err = call(basDt="20200102")
+        print(f"[주소] {u.split('1160100/')[1]} → HTTP {s} {'' if not err else repr(err)}")
+        if not err:
+            break
     # ①
     for d in ("20191230", "20200102"):
         s, j, err = call(basDt=d)
