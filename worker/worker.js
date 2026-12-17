@@ -339,6 +339,7 @@ ${sh.text}`);
   else if (ai) note.push(`🤖 AI가 글을 읽었어요 (${ai.model.split('/').pop()}).`);
   if (!ai) note.push(env.AI ? '⚠ AI 해석이 실패해서 단어 규칙으로 읽었어요. 꼭 확인하세요.' : '단어 규칙으로 읽었어요 (AI 연결 전).');
   if (ai && ai.named.length) note.push('가격 없이 이름만 있는 자리: ' + ai.named.map(n => `${n.side} ${n.name}`).join(' · '));
+  if (ai && ai.dropped && ai.dropped.length) note.push(`🧹 지난 일로 보고 뺀 문장 ${ai.dropped.length}개: ` + ai.dropped.map(x => `${x.sd} ${fmt(x.lo)} 「${x.why}」`).join(' · '));
   // 이름만 있는 「1H·4H SAFE 녹색선」은 봇이 직접 계산해서 자리로 넣음 (매시 따라감)
   if (ai && ai.named.length) {
     const nm = ai.named.filter(n => /녹색선/.test(n.name) && /(1H|4H|1시간|4시간)/i.test(n.name) && !/위 전환|돌파|넘으면/.test(n.name));
@@ -364,14 +365,15 @@ async function register(env, cfg, found, src, note = []) {
   for (const f of found) {
     const dup = Z.find(z => z.sd === f.sd && !!z.own === !!f.own && (f.ln || z.ln ? z.ln === f.ln : z.lo <= f.hi * 1.001 && z.hi >= f.lo * 0.999));
     if (dup) { dup.exp = now + cfg.life * 3600; if (f.inv && !dup.inv) dup.inv = f.inv; continue; }
-    const z = { id: ++id, sd: f.sd, lo: f.lo, hi: f.hi, txt: f.txt, t: now, exp: now + cfg.life * 3600, near: false, st: 'new', own: !!f.own, ...(f.inv ? { inv: f.inv } : {}), ...(f.ln ? { ln: f.ln } : {}) };
+    const z = { id: ++id, sd: f.sd, lo: f.lo, hi: f.hi, txt: f.txt, t: now, exp: now + cfg.life * 3600, near: false, st: 'new', own: !!f.own, ...(f.inv ? { inv: f.inv } : {}), ...(f.ln ? { ln: f.ln } : {}), ...(f.src ? { src: f.src } : {}) };
     if (!z.own) z.ap = (src === '직접 추가' || src === '녹색선') ? 'ok' : 'wait';   // 12/17 승인제: 강사 글에서 읽은 자리는 대기
     Z.push(z); added.push(z);
   }
   await putJ(env, 'zones', Z);
   const mk = await market(cfg.c);
   const lines = [`[${src === '내 자리' ? '내 자리' : '강사 자리'} 등록] ${src} · ${added.length}개 새로 등록 (전체 ${Z.length}개)`, `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name} → ${mk.allow.join('·') || '쉼'}`, ...note, ''];
-  for (const z of added) lines.push(zLine(z), sheet(z, mk, cfg, Z, 'limit').text, '');
+  const fromPost = !(src === '직접 추가' || src === '녹색선' || src === '내 자리');
+  for (const z of added) lines.push(zLine(z), ...(fromPost ? [z.src ? `📄 근거 원문: 「${z.src}」` : '📄 근거 원문: 원문에서 이 문장을 못 찾음 ⚠ — 위 AI 문장만 있음, 강사 글과 꼭 대조'] : []), sheet(z, mk, cfg, Z, 'limit').text, '');
   lines.push(added.length ? '강사 말과 다르게 읽은 자리(경고·지난 결과·목표가 등)는 아래 ❌ 버튼으로 지우세요. 빠진 자리는 /추가 숏 64500 65500' : '새로 등록된 자리는 없어요 (이미 있는 자리는 유효 시간만 늘렸어요).');
   if (added.some(z => apOf(z) === 'wait')) lines.push('⏸ 강사 글에서 읽은 자리는 [대기]예요 — 승인한 자리만 자동 주문 대상. ✅ 승인·마감 = 1H 마감 시장가 · 승인·지정가 = 자리 끝 지정가(무효화선 있을 때만) · ⚠ = 봇이 근거 확인 표시한 자리.');
   const kb = added.flatMap(z => apOf(z) === 'wait' ? apKb(z) : [[{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]]);
@@ -426,7 +428,8 @@ const HELP = `강사 글을 이 봇에게 전달하거나 붙여 넣으면 롱·
 
 /* ---------- 강사 글 해석 (백테스트에 쓴 방식과 같음) ---------- */
 // 지난 매매 정리: 「인용」 → 결과 형식, 또는 체결·미체결·수익 이야기
-const PAST = /미진입|미체결|놓쳤|놓친|못 ?잡|평단이|ROE|USDT|진입해서|진입했|익절했|손절했|에서 반등|에서 저항,|맞고 하락|가져갈 점|반등 후 하락|끝났다면|였다면|했다면/;
+// 12/17 (동령 승인): '노렸지만·오지 않았·하지 못하였·못했·체결되지 않았' 추가 — 지난 일 문장이 자리로 등록된 사례 2건(사례 문장은 비공개 dr-lab t/zone_cases.json)
+const PAST = /미진입|미체결|놓쳤|놓친|못 ?잡|평단이|ROE|USDT|진입해서|진입했|익절했|손절했|에서 반등|에서 저항,|맞고 하락|가져갈 점|반등 후 하락|끝났다면|였다면|했다면|노렸지만|오지 않았|하지 못하였|못했|체결되지 않았/;
 const NEG = /(진입|롱|숏)[^,.]{0,8}(안 ?함|하지 않|않는|않음)|금지|비추/;
 const CHASE = /쫓아가는|추격|흔들릴/;   // "52K에서 쫓아가는 숏은 흔들릴 수 있다" = 하지 말라는 경고
 function isRecap(line) {
@@ -475,8 +478,14 @@ function parseAiJson(raw) {
   if (a < 0 || b <= a) return null;
   try { const j = JSON.parse(t.slice(a, b + 1)); return Array.isArray(j.zones) ? j : null; } catch (e) { return null; }
 }
+function srcLineOf(plain, why) {   // AI가 옮긴 문장(why)이 들어 있는 원문 한 줄 (못 찾으면 null)
+  const squash = x => String(x || '').normalize('NFKC').replace(/[\s「」"'·,]/g, '');
+  const key = squash(why).slice(0, 12); if (key.length < 6) return null;
+  const line = String(plain || '').normalize('NFKC').split('\n').find(l => squash(l).includes(key));
+  return line ? line.trim() : null;
+}
 function cleanAi(j, px, plain = '') {
-  const zones = [];
+  const zones = [], dropped = [];
   const squash = x => String(x || '').normalize('NFKC').replace(/[\s「」"'·,]/g, '');
   const body = squash(plain);
   for (const z of j.zones || []) {
@@ -491,20 +500,23 @@ function cleanAi(j, px, plain = '') {
     // 근거 검사: AI가 옮긴 원문에 가격이 있으면 그 가격이 자리와 맞아야 함 (다른 줄 근거를 붙인 착각 방지)
     const why = String(z.why || ''), got = levelsIn(why.normalize('NFKC'));
     if (got.length && !got.some(([a, b]) => a <= hi * 1.005 && b >= lo * 0.995)) continue;
+    // 12/17 (동령 승인): AI가 뽑은 자리에도 지난 일 걸러내기 — AI가 옮긴 문장과 그 문장이 든 원문 줄 둘 다 봄
+    const src = srcLineOf(plain, why);
+    if (isRecap(why.normalize('NFKC')) || (src && isRecap(src))) { dropped.push({ sd, lo, hi, why: why.slice(0, 80) }); continue; }
     const inText = body && squash(why).length >= 6 && body.includes(squash(why).slice(0, 12));
     const mark = !got.length ? ' (가격이 원문 근거에 없음 — 확인)' : !inText && body ? ' (원문과 다른 문장 — 확인)' : '';
     let inv = +z.inv || null; const far = sd === '롱' ? lo : hi;
     if (inv && ((far - inv) * (sd === '롱' ? 1 : -1) <= 0 || Math.abs(far - inv) / far > 0.06)) inv = null;   // 자리 반대쪽이거나 6% 넘게 멀면 버림
-    zones.push({ sd, lo, hi, txt: ('AI: ' + why).slice(0, 120) + mark, ...(inv ? { inv } : {}) });
+    zones.push({ sd, lo, hi, txt: ('AI: ' + why).slice(0, 120) + mark, ...(inv ? { inv } : {}), ...(src ? { src: src.slice(0, 200) } : {}) });
   }
   const m = [];
   for (const z of zones.sort((a, b) => a.lo - b.lo)) {
     const p = m.find(x => x.sd === z.sd && x.lo <= z.hi && x.hi >= z.lo);
-    if (p) { p.lo = Math.min(p.lo, z.lo); p.hi = Math.max(p.hi, z.hi); if (!p.inv && z.inv) p.inv = z.inv; } else m.push({ ...z });
+    if (p) { p.lo = Math.min(p.lo, z.lo); p.hi = Math.max(p.hi, z.hi); if (!p.inv && z.inv) p.inv = z.inv; if (z.src && z.src !== p.src) p.src = p.src ? `${p.src} / ${z.src}`.slice(0, 300) : z.src; } else m.push({ ...z });
   }
   for (const z of m) if (z.inv && (z.sd === '롱' ? z.inv >= z.lo : z.inv <= z.hi)) delete z.inv;   // 합친 뒤 자리 안으로 들어온 무효화선은 버림
   const named = (j.named || []).map(n => ({ side: /롱|long/i.test(n.side) ? '롱' : '숏', name: String(n.name || '').slice(0, 40) })).filter(n => n.name).slice(0, 8);
-  return { zones: m, named };
+  return { zones: m, named, dropped };
 }
 
 const PART = { '초반': [0, .33], '중반': [.33, .66], '후반': [.66, .99] };
@@ -526,7 +538,7 @@ function parseZones(raw, px) {
       if (mid < px * 0.88 || mid > px * 1.12) continue;
       if (sd === '롱' && lo > px * 1.002) continue;
       if (sd === '숏' && hi < px * 0.998) continue;
-      out.push({ sd, lo, hi, txt: line.slice(0, 120) });
+      out.push({ sd, lo, hi, txt: line.slice(0, 120), src: line.slice(0, 200) });
     }
   }
   // 같은 방향 겹치는 자리는 합침
@@ -1211,4 +1223,4 @@ async function tick(env) {
 }
 
 const fmt = (v, p = 1) => isFinite(v) ? Number(v).toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p }) : '–';
-export { parseZones, levelsIn, coreState, structStop, sheet, parseAiJson, cleanAi, autoEnter, autoWatch, autoCmd, gSign, autoLimit, limitCancel, apOf };
+export { parseZones, levelsIn, coreState, structStop, sheet, parseAiJson, cleanAi, autoEnter, autoWatch, autoCmd, gSign, autoLimit, limitCancel, apOf, isRecap, srcLineOf };
