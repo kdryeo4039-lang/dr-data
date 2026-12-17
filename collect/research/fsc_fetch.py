@@ -7,6 +7,7 @@
 사용: python fsc_fetch.py 2020-2026"""
 import base64, csv, datetime as dt, gzip, io, json, os, sys, time
 import requests
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 K = os.environ.get("DATA_GO_KR_KEY", "").strip()
 T = os.environ.get("DRLAB_TOKEN", "").strip()
@@ -101,31 +102,39 @@ def commit(files, msg):
 def year(y, man):
     d = dt.date(y, 1, 1)
     end = min(dt.date(y, 12, 31), dt.date.today())
+    days = []
+    while d <= end:
+        if d.weekday() < 5:
+            days.append(d.strftime("%Y%m%d"))
+        d += dt.timedelta(days=1)
+    W = int(os.environ.get("FSC_W", "8"))
+    got = {}
+    with ThreadPoolExecutor(W) as ex:
+        futs = {ex.submit(day_rows, s): s for s in days}
+        for i, f in enumerate(as_completed(futs), 1):
+            got[futs[f]] = f.result()
+            if i % 40 == 0:
+                print(f"  {y}: {i}/{len(days)}일 처리, {time.time() - T0:.0f}초", flush=True)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(COLS)
     nday = nrow = nerr = 0
-    while d <= end:
-        if d.weekday() < 5:
-            s = d.strftime("%Y%m%d")
-            rows, err = day_rows(s)
-            if rows is None:
-                man["days"][s] = "err"
-                nerr += 1
-                print(f"  {s} 실패: {err}", flush=True)
-            else:
-                man["days"][s] = len(rows)
-                if rows:
-                    nday += 1
-                    nrow += len(rows)
-                    for x in rows:
-                        w.writerow([x.get(c, "") for c in COLS])
-            if d.day in (1, 15):
-                print(f"  {s} 까지 거래일 {nday}, 줄 {nrow}, 실패 {nerr}, {time.time() - T0:.0f}초", flush=True)
-        d += dt.timedelta(days=1)
+    for s in days:
+        rows, err = got[s]
+        if rows is None:
+            man["days"][s] = "err"
+            nerr += 1
+            print(f"  {s} 실패: {err}", flush=True)
+        else:
+            man["days"][s] = len(rows)
+            if rows:
+                nday += 1
+                nrow += len(rows)
+                for x in rows:
+                    w.writerow([x.get(c, "") for c in COLS])
     raw = buf.getvalue().encode("utf-8")
     gz = gzip.compress(raw, 9)
-    print(f"[{y}] 거래일 {nday}, 줄 {nrow}, 실패 날짜 {nerr}, 압축 전 {len(raw)/1e6:.1f}MB, gz {len(gz)/1e6:.1f}MB", flush=True)
+    print(f"[{y}] 거래일 {nday}, 줄 {nrow}, 실패 날짜 {nerr}, 압축 전 {len(raw)/1e6:.1f}MB, gz {len(gz)/1e6:.1f}MB, {time.time() - T0:.0f}초", flush=True)
     man["updated"] = dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%MZ")
     man.setdefault("years", {})[str(y)] = {"tradingDays": nday, "rows": nrow, "errDays": nerr, "gzBytes": len(gz)}
     commit({f"fsc/fsc_{y}.csv.gz": gz, "fsc/manifest.json": json.dumps(man, ensure_ascii=False, indent=1).encode()},
