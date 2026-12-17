@@ -14,7 +14,7 @@ permissions:
 jobs:
   relay:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8   # 12/18 동령 승인: Claude 읽기(A안 그림자 모드) 때문에 5 → 8분
     steps:
       - name: 비밀 값 확인
         id: chk
@@ -48,6 +48,9 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
           DRLAB_TOKEN: ${{ secrets.DRLAB_TOKEN }}
+          # 12/18 동령 승인: A안 그림자 모드 — 강사 글을 Claude로 읽어 비공개 dr-lab posts/ai/에만 남김, 봇에는 안 넘김. 로그엔 키 있음/길이·개수만
+          CLAUDE_READ: 'on'
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python collect/tg/relay.py
       - uses: actions/cache/save@v4
         if: always() && steps.chk.outputs.ok == '1'

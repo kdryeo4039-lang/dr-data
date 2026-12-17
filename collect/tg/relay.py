@@ -261,6 +261,8 @@ async def main():
     total, sent, saved, arr, bot, fail, lags = 0, 0, 0, 0, None, False, []
     pics, pic_fail = 0, 0
     akey = E('ANTHROPIC_API_KEY') if (E('CLAUDE_READ') or '').lower() == 'on' else None
+    if (E('CLAUDE_READ') or '').lower() == 'on':   # 값은 절대 안 찍음 — 있음/길이만
+        print(f"Claude 키: {'있음 (길이 ' + str(len(akey)) + ')' if akey else '없음 — 읽기 건너뜀'} · 그림자 모드 (봇에는 안 넘김)")
     ai_n, ai_z, ai_fail = 0, 0, []
     for src in srcs:
         k = str(src)
