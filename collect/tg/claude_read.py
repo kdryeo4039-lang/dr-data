@@ -1,0 +1,148 @@
+"""A안 (동령 12/18 승인): 강사 글을 Claude API(Sonnet 5.5)로 읽어 '지금 유효한 자리 / 방향 / 손절 기준 / 근거 원문 문장 / 자리가 아닌 문장'을 받음.
+
+지금 단계 = 그림자 모드: 결과를 비공개 dr-lab에만 남기고 봇에는 넘기지 않음 (⑥ 시험·총괄 대조가 끝난 뒤 연결).
+- 켜는 법: 환경 변수 CLAUDE_READ=on + ANTHROPIC_API_KEY (GitHub Secrets). 둘 중 하나라도 없으면 아무것도 안 함.
+- 보안: 공개 저장소(dr-data)의 Actions 로그는 누구나 봄 → 이 모듈은 print를 하지 않음. 오류는 '종류·상태 코드'만 돌려줌(본문 X).
+  원문·답은 호출한 쪽이 비공개 dr-lab에만 씀. 시험(t/test_claude_read.py)이 로그에 원문·답이 한 글자라도 새면 실패로 잡음.
+- 봇 안 AI로 되돌아가지 않음: 실패하면 '실패'만 돌려주고, 호출한 쪽은 자리를 만들지 않음.
+- 사진에서 읽은 자리는 source='image' → ⚠ 취급(자동 승인 대상 아님).
+"""
+import base64, json, os, re, unicodedata, urllib.error, urllib.request
+
+MODEL = os.environ.get('CLAUDE_MODEL') or 'claude-sonnet-5-5'
+API = 'https://api.anthropic.com/v1/messages'
+
+SYSTEM = """너는 코인 선물 강사의 멤버방 글에서 '지금 유효한 매매 자리'만 골라내는 도구다. 판단을 보태지 말고 글에 적힌 것만 옮긴다.
+반드시 아래 JSON 하나만 출력한다 (설명·코드블록 없이).
+{
+ "direction": {"side": "롱|숏|없음", "quote": "방향을 말한 원문 문장 그대로 또는 빈 문자열"},
+ "zones": [{"side": "롱|숏", "lo": 숫자, "hi": 숫자, "inv": 숫자 또는 null, "quote": "근거 원문 문장을 글자 그대로", "source": "text|image"}],
+ "not_zones": [{"quote": "원문 문장 그대로", "why": "지난일|가정|조건|목표가|현재가|설명|기타"}]
+}
+규칙:
+1. zones에는 글을 쓴 시점에 앞으로 진입을 노리는 가격 자리만 넣는다. 이미 지난 매매·놓친 자리·체결 안 된 주문 이야기("노렸지만 오지 않았", "하지 못하였", "놓쳤", "익절했", "진입했")는 not_zones(지난일)로.
+2. "~라면", "~한다고 가정", "만약" 같은 가정·조건, 목표가·도달 예상가, 현재가 설명은 zones가 아니다 → not_zones.
+3. 가격은 달러 숫자로. "43.6K" → 43600, "43.6~44K" → lo 43600 hi 44000, 한 값이면 lo=hi.
+4. inv는 글에 손절 기준·무효화선이 그 자리에 대해 명시된 경우만 숫자, 아니면 null.
+5. quote는 원문을 한 글자도 바꾸지 말고 그 문장(한 줄) 그대로 옮긴다. 원문에 없는 문장을 만들지 않는다.
+6. 사진에서만 읽을 수 있는 가격은 source "image", quote에는 사진을 가리키는 원문 문장(없으면 빈 문자열).
+7. 자리가 없으면 zones는 빈 배열."""
+
+
+def squash(x):
+    return re.sub(r'[\s「」"\'·,]', '', unicodedata.normalize('NFKC', str(x or '')))
+
+
+def worth_reading(text, n_images):
+    """가격처럼 보이는 숫자가 있거나 사진이 있을 때만 부름 (잡담에는 돈을 안 씀)."""
+    t = unicodedata.normalize('NFKC', text or '')
+    return n_images > 0 or bool(re.search(r'\d{2,3}(\.\d+)?\s*[Kk]|\d{2},\d{3}|\b\d{5}\b', t))
+
+
+def build_request(text, images):
+    content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': base64.b64encode(b).decode()}} for b in images]
+    content.append({'type': 'text', 'text': '강사 글:\n' + (text or '(글 없음, 사진만)')})
+    return {'model': MODEL, 'max_tokens': 2000, 'system': SYSTEM, 'messages': [{'role': 'user', 'content': content}]}
+
+
+def call(key, req, timeout=60):
+    """(True, 답 dict) 또는 (False, '오류 종류') — 오류 문자열에 본문을 넣지 않음."""
+    data = json.dumps(req).encode()
+    rq = urllib.request.Request(API, data=data, method='POST', headers={
+        'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'})
+    try:
+        with urllib.request.urlopen(rq, timeout=timeout) as r:
+            return True, json.load(r)
+    except urllib.error.HTTPError as e:
+        return False, f'HTTP {e.code}'
+    except Exception as e:
+        return False, type(e).__name__
+
+
+def parse(resp):
+    """API 답에서 JSON 하나를 꺼냄. 실패하면 None."""
+    try:
+        txt = ''.join(b.get('text', '') for b in resp.get('content', []) if b.get('type') == 'text')
+        a, b = txt.find('{'), txt.rfind('}')
+        return json.loads(txt[a:b + 1]) if a >= 0 and b > a else None
+    except Exception:
+        return None
+
+
+def validate(j, text):
+    """원문과 대조해 자리를 거름. 돌려주는 값: {'zones': [...], 'dropped': [...], 'not_zones': [...], 'direction': {...}}"""
+    body = squash(text)
+    out = {'zones': [], 'dropped': [], 'not_zones': [], 'direction': {}}
+    if not isinstance(j, dict):
+        return None
+    d = j.get('direction') or {}
+    if isinstance(d, dict):
+        out['direction'] = {'side': d.get('side') if d.get('side') in ('롱', '숏', '없음') else '없음', 'quote': str(d.get('quote') or '')[:300]}
+    for n in j.get('not_zones') or []:
+        if isinstance(n, dict) and n.get('quote'):
+            out['not_zones'].append({'quote': str(n['quote'])[:300], 'why': str(n.get('why') or '기타')[:10]})
+    for z in j.get('zones') or []:
+        try:
+            side, lo, hi = z.get('side'), float(z.get('lo')), float(z.get('hi'))
+        except Exception:
+            out['dropped'].append({'z': str(z)[:200], 'why': '숫자 아님'}); continue
+        if lo > hi:
+            lo, hi = hi, lo
+        inv = z.get('inv')
+        try:
+            inv = float(inv) if inv not in (None, '', 'null') else None
+        except Exception:
+            inv = None
+        q, src = str(z.get('quote') or ''), z.get('source') if z.get('source') in ('text', 'image') else 'text'
+        rec = {'side': side, 'lo': lo, 'hi': hi, 'inv': inv, 'quote': q[:300], 'source': src}
+        if side not in ('롱', '숏') or not (lo > 0) or hi / lo > 1.2:
+            out['dropped'].append({**rec, 'why': '방향·가격 이상'}); continue
+        if src == 'text' and (len(squash(q)) < 4 or squash(q) not in body):
+            out['dropped'].append({**rec, 'why': '근거 문장이 원문에 그대로 없음'}); continue
+        if src == 'image':
+            rec['flag'] = '사진에서 읽음 ⚠'
+        out['zones'].append(rec)
+    return out
+
+
+def read_post(key, text, images):
+    """(True, 결과) 또는 (False, '실패 이유') — 실패면 자리를 만들지 않음 (봇 안 AI로 되돌아가지 않음)."""
+    ok, r = call(key, build_request(text, images))
+    if not ok:
+        return False, r
+    j = parse(r)
+    if j is None:
+        return False, '답이 JSON 아님'
+    v = validate(j, text)
+    if v is None:
+        return False, '답 형식 이상'
+    u = r.get('usage') or {}
+    v['usage'] = {'in': u.get('input_tokens'), 'out': u.get('output_tokens')}
+    v['model'] = r.get('model') or MODEL
+    return True, v
+
+
+def side_by_side(row, res, ok, why=''):
+    """총괄 대조용: 원문과 뽑은 자리를 나란히 (비공개 dr-lab posts/ai/YYYY-MM/<글번호>.md)."""
+    L = [f"# 글 #{row['id']} · {row['kst']} · {row.get('kind') or ''}", '', '## 원문', '```', row.get('text') or '(글 없음)', '```']
+    if row.get('img'):
+        L.append(f"사진: {row['img']}")
+    L += ['', f"## Claude가 뽑은 것 ({res.get('model', MODEL) if ok else '실패'})"]
+    if not ok:
+        L.append(f'읽기 실패: {why} — 자리 등록 안 함')
+    else:
+        d = res.get('direction') or {}
+        L.append(f"방향: {d.get('side', '없음')} 「{d.get('quote', '')}」")
+        L.append('| 자리 | 손절 기준 | 근거 원문 | 표시 |')
+        L.append('|---|---|---|---|')
+        for z in res['zones']:
+            inv = f"{z['inv']:,.0f}" if z['inv'] else '없음'
+            L.append(f"| {z['side']} {z['lo']:,.0f}~{z['hi']:,.0f} | {inv} | 「{z['quote']}」 | {z.get('flag', '')} |")
+        if not res['zones']:
+            L.append('| 자리 없음 | | | |')
+        if res['dropped']:
+            L += ['', '코드가 버린 것 (원문 대조 실패 등):'] + [f"- {x.get('side', '')} {x.get('lo', '')}~{x.get('hi', '')} 「{x.get('quote', x.get('z', ''))}」 — {x['why']}" for x in res['dropped']]
+        if res['not_zones']:
+            L += ['', '자리가 아니라고 본 문장:'] + [f"- ({n['why']}) 「{n['quote']}」" for n in res['not_zones']]
+    L += ['', '## 총괄 대조 (총괄이 채움 — 실계좌 자동 승인 30개 세기는 여기 \'맞음\'만 셈)', '판정: (맞음 / 틀림)', '틀린 점:', '대조한 사람·시각:']
+    return '\n'.join(L) + '\n'

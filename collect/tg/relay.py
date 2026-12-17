@@ -24,8 +24,14 @@
 12/17 (2번 채팅, 동령 승인): 강사 글(TG_FROM)에 달린 사진도 비공개 dr-lab posts/img/YYYY-MM/<글 번호>.jpg 에 저장.
   사진만 있고 글이 없는 강사 글도 posts/ 줄로 남김(text ''). 이미 있는 파일(총괄이 넣은 512·518·520·521 등)은 덮어쓰지 않음.
   다른 회원 글의 사진은 안 받음. 공개 로그에는 사진 개수만. 사진 저장이 실패해도 글 저장은 막지 않음(줄에 img_err 표시, 개수만 로그).
+
+12/18 (2번 채팅, 동령 승인 — A안 그림자 모드): CLAUDE_READ=on + ANTHROPIC_API_KEY가 있으면 저장한 강사 글을 Claude API로 읽어
+  비공개 dr-lab posts/ai/YYYY-MM/<글번호>.json (답) · .md (원문과 뽑은 자리 나란히 + 총괄 대조 칸)에 남김. 봇에는 아직 안 넘김.
+  공개 로그에는 개수만. 실패한 글은 번호만 relay_state에 두고 다음 실행에서 1번 더 시도. 실패 알림은 동령 1:1 봇 대화로(글 번호·이유 종류만).
 """
 import asyncio, base64, datetime as dt, json, os, re, sys, urllib.error, urllib.request, urllib.parse
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import claude_read
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 
@@ -105,6 +111,71 @@ async def save_photo(client, m):
         return (path if r != 'fail' else None), r
     except Exception:
         return None, 'fail'
+
+
+def lab_put_text(path, text, msg):
+    """비공개 dr-lab에 텍스트 파일 하나 (있으면 덮어씀 — 다시 읽은 결과로 바꿈)."""
+    code, cur = lab_req('GET', path)
+    body = {'message': msg, 'content': base64.b64encode(text.encode()).decode()}
+    if code == 200:
+        body['sha'] = cur['sha']
+    c2, _ = lab_req('PUT', path, body)
+    return c2 in (200, 201)
+
+
+async def ai_shadow(client, src, rows, st, key):
+    """A안 그림자 모드: rows(이번에 저장한 강사 글) + 지난번 실패한 글 번호를 Claude로 읽어 dr-lab posts/ai/에 남김.
+    돌려주는 값: (읽은 글 수, 자리 수, 실패 [(글번호, 이유 종류)]) — 글 내용은 돌려주지 않음."""
+    pend = st.setdefault('ai_retry', {})
+    todo = {r['id']: r for r in rows}
+    for sid in list(pend.get(str(src), [])):   # 지난번 실패 → 1번만 더
+        if sid in todo:
+            continue
+        try:
+            ms = await client.get_messages(src, ids=[sid])
+            m = ms[0] if ms else None
+        except Exception:
+            m = None
+        if m:
+            todo[sid] = {'src': src, 'id': m.id, 'kst': m.date.astimezone(KST).strftime('%Y-%m-%d %H:%M:%S'), 'kind': '', 'text': (m.message or '').strip(), 'retry': True, '_m': m}
+    groups = {}
+    for r in todo.values():   # 사진 묶음(album)은 한 글로
+        groups.setdefault(r.get('album') or ('one', r['id']), []).append(r)
+    n, nz, fails, again = 0, 0, [], []
+    for g in groups.values():
+        g.sort(key=lambda r: r['id'])
+        head = next((r for r in g if r.get('text')), g[0])
+        text = '\n'.join(r['text'] for r in g if r.get('text'))
+        imgs = []
+        for r in g:
+            m = r.get('_m')
+            try:
+                if m is None and (r.get('img') or r.get('img_err')):
+                    ms = await client.get_messages(src, ids=[r['id']]); m = ms[0] if ms else None
+                if m is not None and is_jpeg_media(m):
+                    b = await client.download_media(m, file=bytes)
+                    if b:
+                        imgs.append(b)
+            except Exception:
+                pass
+        if not claude_read.worth_reading(text, len(imgs)):
+            continue
+        ok, res = claude_read.read_post(key, text, imgs[:4])
+        n += 1
+        row = {**{k: v for k, v in head.items() if k != '_m'}, 'text': text, 'img': ', '.join(r['img'] for r in g if r.get('img'))}
+        ym, pid = head['kst'][:7], head['id']
+        if ok:
+            nz += len(res['zones'])
+            lab_put_text(f'posts/ai/{ym}/{pid}.json', json.dumps({'post': pid, 'src': src, 'kst': head['kst'], 'ids': [r['id'] for r in g], **res}, ensure_ascii=False, indent=1), f'posts/ai: {pid}')
+            lab_put_text(f'posts/ai/{ym}/{pid}.md', claude_read.side_by_side(row, res, True), f'posts/ai: {pid} 대조표')
+        else:
+            fails.append((pid, res))
+            if not head.get('retry'):
+                again.append(pid)
+            else:
+                lab_put_text(f'posts/ai/{ym}/{pid}.md', claude_read.side_by_side(row, {}, False, res), f'posts/ai: {pid} 실패')
+    pend[str(src)] = again
+    return n, nz, fails
 
 
 def save_posts(rows):
@@ -189,6 +260,8 @@ async def main():
     keep = bool(E('DRLAB_TOKEN'))
     total, sent, saved, arr, bot, fail, lags = 0, 0, 0, 0, None, False, []
     pics, pic_fail = 0, 0
+    akey = E('ANTHROPIC_API_KEY') if (E('CLAUDE_READ') or '').lower() == 'on' else None
+    ai_n, ai_z, ai_fail = 0, 0, []
     for src in srcs:
         k = str(src)
         if k not in last:   # 이 방 처음: 지금까지 글은 건너뛰고 기준점만 잡음 (옛 글이 한꺼번에 몰려가지 않게)
@@ -246,6 +319,14 @@ async def main():
         saved += len(rows)
         if new:
             last[k] = max(last[k], new[-1].id)
+        if keep and akey:
+            try:
+                a, b, c = await ai_shadow(client, src, rows, st, akey)
+                ai_n += a; ai_z += b; ai_fail += c
+            except Exception as e:   # 어떤 오류도 글 내용을 로그에 내지 않음
+                ai_fail.append((0, type(e).__name__))
+    if ai_fail:   # 동령 1:1 봇 대화로만 (글 번호·이유 종류)
+        notify('⚠ Claude 글 읽기 실패 (그림자 모드 — 봇 자리에는 영향 없음): ' + ', '.join(f'#{i} {w}' for i, w in ai_fail[:10]) + ' — 다음 실행에서 1번 더 시도')
     if fail and not st.get('fail'):   # 처음 실패했을 때만 알림 (10분마다 쏟아지지 않게)
         notify('⚠ 종합분석 자동 전달: dr-lab posts/ 저장 실패 (DRLAB_TOKEN 권한·만료 확인). 다음 실행에 다시 시도해요.')
     st['fail'] = fail
@@ -256,6 +337,8 @@ async def main():
     print(f'새 글 {total}개 확인, 전달 {sent}개 (도착 알림 {arr}), 저장 {saved}개, 사진 {pics}장'
           + (f' (사진 실패 {pic_fail})' if pic_fail else '')
           + ('' if keep else ' — DRLAB_TOKEN 없음, 저장 안 함') + (' · 저장 실패' if fail else ''))
+    if akey:
+        print(f'Claude 읽기 {ai_n}개 · 자리 {ai_z}개 · 실패 {len(ai_fail)}개')
 
 
 asyncio.run(main())
