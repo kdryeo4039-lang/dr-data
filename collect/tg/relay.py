@@ -20,6 +20,10 @@
   기준은 worker.js의 도착 알림 판정과 똑같이 맞춤 (80자 이하 + 구간/자리/지지/저항/OB/컨플 … 들어왔/왔네/왔습/도착/닿았/진입).
   도착 알림은 다른 토픽에 올라올 수 있어 토픽은 안 가림 (글쓴이 TG_FROM은 가림).
   읽는 위치(last)와 봇에 넘긴 위치(fwd)를 따로 둠: 저장이 실패하면 last를 안 올려 다음에 다시 읽고, 봇에는 두 번 안 넘김.
+
+12/17 (2번 채팅, 동령 승인): 강사 글(TG_FROM)에 달린 사진도 비공개 dr-lab posts/img/YYYY-MM/<글 번호>.jpg 에 저장.
+  사진만 있고 글이 없는 강사 글도 posts/ 줄로 남김(text ''). 이미 있는 파일(총괄이 넣은 512·518·520·521 등)은 덮어쓰지 않음.
+  다른 회원 글의 사진은 안 받음. 공개 로그에는 사진 개수만. 사진 저장이 실패해도 글 저장은 막지 않음(줄에 img_err 표시, 개수만 로그).
 """
 import asyncio, base64, datetime as dt, json, os, re, sys, urllib.error, urllib.request, urllib.parse
 from telethon import TelegramClient, errors
@@ -65,6 +69,42 @@ def lab_req(method, path, body=None):
             return r.status, json.load(r)
     except urllib.error.HTTPError as e:
         return e.code, None
+
+
+def lab_put_bin(path, data, msg):
+    """비공개 dr-lab에 파일 하나 올림. 이미 있으면 그대로 둠. 'new' / 'exists' / 'fail'."""
+    code, _ = lab_req('GET', path)
+    if code == 200:
+        return 'exists'
+    if code != 404:
+        return 'fail'
+    c2, _ = lab_req('PUT', path, {'message': msg, 'content': base64.b64encode(data).decode()})
+    return 'new' if c2 in (200, 201) else ('exists' if c2 == 422 else 'fail')
+
+
+def is_jpeg_media(m):
+    if getattr(m, 'photo', None):
+        return True   # 텔레그램 사진(압축)은 JPEG
+    doc = getattr(m, 'document', None)
+    return bool(doc and (getattr(doc, 'mime_type', '') or '') == 'image/jpeg')
+
+
+async def save_photo(client, m):
+    """강사 글 사진 → posts/img/YYYY-MM/<id>.jpg. 돌려주는 값: (경로 또는 None, 'new'|'exists'|'fail'|'skip')."""
+    if not is_jpeg_media(m):
+        return None, 'skip'
+    path = f"posts/img/{m.date.astimezone(KST).strftime('%Y-%m')}/{m.id}.jpg"
+    try:
+        code, _ = lab_req('GET', path)
+        if code == 200:
+            return path, 'exists'
+        data = await client.download_media(m, file=bytes)
+        if not data:
+            return None, 'fail'
+        r = lab_put_bin(path, data, f'posts/img: {m.id}')
+        return (path if r != 'fail' else None), r
+    except Exception:
+        return None, 'fail'
 
 
 def save_posts(rows):
@@ -148,6 +188,7 @@ async def main():
     fwd = st.setdefault('fwd', {})
     keep = bool(E('DRLAB_TOKEN'))
     total, sent, saved, arr, bot, fail, lags = 0, 0, 0, 0, None, False, []
+    pics, pic_fail = 0, 0
     for src in srcs:
         k = str(src)
         if k not in last:   # 이 방 처음: 지금까지 글은 건너뛰고 기준점만 잡음 (옛 글이 한꺼번에 몰려가지 않게)
@@ -161,15 +202,29 @@ async def main():
         rows = []
         for m in new:
             text = (m.message or '').strip()
-            if not text or (frm and m.sender_id not in frm):
+            if frm and m.sender_id not in frm:
+                continue                      # 다른 회원 글: 글도 사진도 안 받음
+            pic = keep and is_jpeg_media(m)
+            if not text and not pic:
                 continue
-            arrival = is_arrival(text)
-            summary = (top is None or topic_of(m) == top) and bool(pat.search(text))
+            arrival = bool(text) and is_arrival(text)
+            summary = bool(text) and (top is None or topic_of(m) == top) and bool(pat.search(text))
             if keep:
-                rows.append({'src': src, 'id': m.id, 'kst': m.date.astimezone(KST).strftime('%Y-%m-%d %H:%M:%S'),
-                             'topic': topic_of(m), 'reply_to': (m.reply_to.reply_to_msg_id if m.reply_to else None),
-                             'kind': '종합분석' if summary else ('도착' if arrival else ''), 'text': text})
-            if m.id <= fwd[k] or not (summary or arrival):
+                row = {'src': src, 'id': m.id, 'kst': m.date.astimezone(KST).strftime('%Y-%m-%d %H:%M:%S'),
+                       'topic': topic_of(m), 'reply_to': (m.reply_to.reply_to_msg_id if m.reply_to else None),
+                       'kind': '종합분석' if summary else ('도착' if arrival else ''), 'text': text}
+                if getattr(m, 'grouped_id', None):
+                    row['album'] = m.grouped_id       # 여러 장 묶음: 같은 값끼리 한 글
+                if pic:
+                    ip, how = await save_photo(client, m)
+                    if ip:
+                        row['img'] = ip
+                        pics += how == 'new'
+                    else:
+                        row['img_err'] = True
+                        pic_fail += 1
+                rows.append(row)
+            if not text or m.id <= fwd[k] or not (summary or arrival):
                 continue
             bot = bot or bot_username()
             for i in range(0, len(text), 4000):   # 텔레그램 한 메시지 4096자 제한
@@ -198,7 +253,9 @@ async def main():
     await client.disconnect()
     for x in lags:   # 숫자만 (공개 로그)
         print(f"지연: 글→전달 {x['lag_fwd_min']}분 · 글→봇 첫 답 {x['lag_reply1_min']}분 · 글→봇 마지막 답 {x['lag_reply_min']}분")
-    print(f'새 글 {total}개 확인, 전달 {sent}개 (도착 알림 {arr}), 저장 {saved}개' + ('' if keep else ' — DRLAB_TOKEN 없음, 저장 안 함') + (' · 저장 실패' if fail else ''))
+    print(f'새 글 {total}개 확인, 전달 {sent}개 (도착 알림 {arr}), 저장 {saved}개, 사진 {pics}장'
+          + (f' (사진 실패 {pic_fail})' if pic_fail else '')
+          + ('' if keep else ' — DRLAB_TOKEN 없음, 저장 안 함') + (' · 저장 실패' if fail else ''))
 
 
 asyncio.run(main())
