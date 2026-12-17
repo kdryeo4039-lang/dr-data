@@ -14,15 +14,15 @@ URL = "https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V2/getStock
 COLS = ["basDt", "srtnCd", "isinCd", "itmsNm", "mrktCtg", "mkp", "hipr", "lopr", "clpr", "vs", "fltRt", "trqu", "trPrc", "lstgStCnt", "mrktTotAmt"]
 GH = "https://api.github.com/repos/kdryeo4039-lang/dr-lab"
 GHH = {"Authorization": "Bearer " + T, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "dr-fsc"}
-PER = 4000
+PER = int(os.environ.get("FSC_PER", "1000"))
 
 
 def page(day, no):
     """(items, totalCount) 또는 (None, '오류 종류')"""
     q = {"serviceKey": K, "resultType": "json", "numOfRows": PER, "pageNo": no, "basDt": day}
-    for tries in range(4):
+    for tries in range(3):
         try:
-            r = requests.get(URL, params=q, timeout=90)
+            r = requests.get(URL, params=q, timeout=45)
         except Exception as e:  # noqa — 종류 이름만
             err = f"예외 {type(e).__name__}"
         else:
@@ -42,7 +42,7 @@ def page(day, no):
                     err = f"형식 {type(e).__name__}"
             else:
                 err = f"HTTP {r.status_code}"
-        time.sleep(3 * (tries + 1))
+        time.sleep(2 * (tries + 1))
     return None, err
 
 
@@ -120,6 +120,8 @@ def year(y, man):
                     nrow += len(rows)
                     for x in rows:
                         w.writerow([x.get(c, "") for c in COLS])
+            if d.day in (1, 15):
+                print(f"  {s} 까지 거래일 {nday}, 줄 {nrow}, 실패 {nerr}, {time.time() - T0:.0f}초", flush=True)
         d += dt.timedelta(days=1)
     raw = buf.getvalue().encode("utf-8")
     gz = gzip.compress(raw, 9)
@@ -131,10 +133,26 @@ def year(y, man):
     print(f"[{y}] dr-lab 저장 완료", flush=True)
 
 
+T0 = time.time()
+
+
+def timing():
+    """한 날짜를 페이지 크기별로 시간만 잼 (자료 안 찍음)"""
+    global PER
+    for per in (500, 1000, 4000):
+        PER = per
+        t = time.time()
+        rows, err = day_rows("20200102")
+        print(f"[시간] numOfRows {per}: {time.time() - t:.1f}초, 줄 {len(rows) if rows else 0}, 오류 {err}", flush=True)
+
+
 def main():
     print(f"[키] {'있음' if K else '없음'}, 길이 {len(K)} / [dr-lab 토큰] {'있음' if T else '없음'}", flush=True)
     if not K or not T:
         sys.exit(1)
+    if len(sys.argv) > 1 and sys.argv[1] == "time":
+        timing()
+        return
     a, _, b = (sys.argv[1] if len(sys.argv) > 1 else "2020-2026").partition("-")
     y0, y1 = int(a), int(b or a)
     man = get_manifest()
