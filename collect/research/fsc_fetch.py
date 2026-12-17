@@ -111,7 +111,7 @@ def year(y, man):
         if d.weekday() < 5:
             days.append(d.strftime("%Y%m%d"))
         d += dt.timedelta(days=1)
-    W = int(os.environ.get("FSC_W", "3"))
+    W = int(os.environ.get("FSC_W", "1"))
     got = {}
     with ThreadPoolExecutor(W) as ex:
         futs = {ex.submit(day_rows, s): s for s in days}
@@ -144,7 +144,7 @@ def year(y, man):
     raw = buf.getvalue().encode("utf-8")
     gz = gzip.compress(raw, 9)
     print(f"[{y}] 거래일 {nday}, 줄 {nrow}, 실패 날짜 {nerr}, 압축 전 {len(raw)/1e6:.1f}MB, gz {len(gz)/1e6:.1f}MB, {time.time() - T0:.0f}초", flush=True)
-    man["updated"] = dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%MZ")
+    man["updated"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
     man.setdefault("years", {})[str(y)] = {"tradingDays": nday, "rows": nrow, "errDays": nerr, "gzBytes": len(gz)}
     commit({f"fsc/fsc_{y}.csv.gz": gz, "fsc/manifest.json": json.dumps(man, ensure_ascii=False, indent=1).encode()},
            f"fsc: 금융위 주식시세 {y} (거래일 {nday}, 줄 {nrow}, 실패 {nerr})")
