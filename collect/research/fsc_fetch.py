@@ -15,15 +15,15 @@ URL = "https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V2/getStock
 COLS = ["basDt", "srtnCd", "isinCd", "itmsNm", "mrktCtg", "mkp", "hipr", "lopr", "clpr", "vs", "fltRt", "trqu", "trPrc", "lstgStCnt", "mrktTotAmt"]
 GH = "https://api.github.com/repos/kdryeo4039-lang/dr-lab"
 GHH = {"Authorization": "Bearer " + T, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "dr-fsc"}
-PER = int(os.environ.get("FSC_PER", "1000"))
+PER = int(os.environ.get("FSC_PER", "4000"))
 
 
 def page(day, no):
     """(items, totalCount) 또는 (None, '오류 종류')"""
     q = {"serviceKey": K, "resultType": "json", "numOfRows": PER, "pageNo": no, "basDt": day}
-    for tries in range(3):
+    for tries in range(4):
         try:
-            r = requests.get(URL, params=q, timeout=45)
+            r = requests.get(URL, params=q, timeout=90)
         except Exception as e:  # noqa — 종류 이름만
             err = f"예외 {type(e).__name__}"
         else:
@@ -43,7 +43,7 @@ def page(day, no):
                     err = f"형식 {type(e).__name__}"
             else:
                 err = f"HTTP {r.status_code}"
-        time.sleep(2 * (tries + 1))
+        time.sleep(5 * (tries + 1))
     return None, err
 
 
@@ -100,6 +100,10 @@ def commit(files, msg):
 
 
 def year(y, man):
+    have = man.get("years", {}).get(str(y))
+    if have and have.get("errDays") == 0 and y < dt.date.today().year:
+        print(f"[{y}] 이미 받음(실패 0) — 건너뜀", flush=True)
+        return
     d = dt.date(y, 1, 1)
     end = min(dt.date(y, 12, 31), dt.date.today())
     days = []
@@ -107,7 +111,7 @@ def year(y, man):
         if d.weekday() < 5:
             days.append(d.strftime("%Y%m%d"))
         d += dt.timedelta(days=1)
-    W = int(os.environ.get("FSC_W", "8"))
+    W = int(os.environ.get("FSC_W", "3"))
     got = {}
     with ThreadPoolExecutor(W) as ex:
         futs = {ex.submit(day_rows, s): s for s in days}
@@ -115,6 +119,11 @@ def year(y, man):
             got[futs[f]] = f.result()
             if i % 40 == 0:
                 print(f"  {y}: {i}/{len(days)}일 처리, {time.time() - T0:.0f}초", flush=True)
+    bad = [s for s in days if got[s][0] is None]
+    if bad:
+        print(f"  {y}: 실패 {len(bad)}일 한 번 더(하나씩)", flush=True)
+        for s in bad:
+            got[s] = day_rows(s)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(COLS)
