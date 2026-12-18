@@ -262,7 +262,16 @@ async def main():
     pics, pic_fail = 0, 0
     akey = E('ANTHROPIC_API_KEY') if (E('CLAUDE_READ') or '').lower() == 'on' else None
     if (E('CLAUDE_READ') or '').lower() == 'on':   # 값은 절대 안 찍음 — 있음/길이만
-        shape = f" · sk-ant-api로 시작 {'예' if akey.startswith('sk-ant-api') else '아니오'} · 줄바꿈 {akey.count(chr(10))}개 · 공백 {akey.count(' ')}개" if akey else ''
+        kind = ('API 키' if akey.startswith('sk-ant-api') else 'OAuth 토큰(Claude Code용 — API에 안 맞음)' if akey.startswith('sk-ant-oat') else '관리자 키(API 호출용 아님)' if akey.startswith('sk-ant-admin') else '알 수 없는 형식') if akey else ''
+        chk = ''
+        if akey:   # 돈 안 드는 확인: 모델 목록 요청 → 상태 코드만
+            try:
+                urllib.request.urlopen(urllib.request.Request('https://api.anthropic.com/v1/models', headers={'x-api-key': akey, 'anthropic-version': '2023-06-01'}), timeout=15); chk = ' · 인증 통과'
+            except urllib.error.HTTPError as e:
+                chk = f' · 인증 실패 HTTP {e.code}'
+            except Exception as e:
+                chk = f' · 확인 못 함 ({type(e).__name__})'
+        shape = f" · 형식 {kind} · 줄바꿈 {akey.count(chr(10))}개 · 공백 {akey.count(' ')}개{chk}" if akey else ''
         print(f"Claude 키: {'있음 (길이 ' + str(len(akey)) + ')' if akey else '없음 — 읽기 건너뜀'}{shape} · 그림자 모드 (봇에는 안 넘김)")
     ai_n, ai_z, ai_fail = 0, 0, []
     for src in srcs:
