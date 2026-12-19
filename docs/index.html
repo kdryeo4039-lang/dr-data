@@ -799,6 +799,10 @@ $('#blLog').addEventListener('change',()=>BL.cur&&blDraw(BL.done));
 $$('#blTf button').forEach(b=>b.addEventListener('click',()=>{BL.tf=b.dataset.tf;store.set('blTf',BL.tf);$$('#blTf button').forEach(x=>x.classList.toggle('on',x===b));BL.cur&&blDraw(BL.done);}));
 function fmt(n,d=2){return isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:d}):'–'}
 function fmtPx(n){if(!isFinite(n))return'–';const a=Math.abs(n);return n.toLocaleString('en-US',{maximumFractionDigits:a>=1000?1:a>=1?4:a>=.01?5:8})}
+/* 12/19 (동령): 가격 표시를 크기에 맞게 — 1,000 이상은 예전 그대로, 그 아래는 숫자 그대로(XRP 1.8734 · NVDA 139.4) */
+function pxS(v){const a=Math.abs(v);return a>=100?v.toLocaleString('en-US',{maximumFractionDigits:1}):a>=1?v.toLocaleString('en-US',{maximumFractionDigits:4}):String(+v.toPrecision(4))}
+function pxK(v,kd){if(!isFinite(v))return'–';const a=Math.abs(v);return a>=1000?(v/1000).toFixed(kd!=null?kd:(a>=100000?0:1))+'K':pxS(v)}
+function pxN(v){if(!isFinite(v))return'–';return Math.abs(v)>=1000?Math.round(v).toLocaleString():pxS(v)}
 function fmtP(n){return isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:S.prec,maximumFractionDigits:S.prec}):'–'}
 function fmtUsd(n){if(!isFinite(n))return'–';const a=Math.abs(n),s=n<0?'-':'';return s+'$'+(a>=1e9?(a/1e9).toFixed(2)+'B':a>=1e6?(a/1e6).toFixed(1)+'M':a>=1e3?(a/1e3).toFixed(1)+'K':a.toFixed(0))}
 const sgn=(n,d=2)=>isFinite(n)?(n>0?'+':'')+n.toFixed(d):'–';
@@ -3057,14 +3061,14 @@ function scSvg(B,x,Z){const W=Math.max(320,($('#scNow').clientWidth||700)-10),H=
   for(const z of Z){const L=z.side==='롱';s+=`<rect x="${pad}" width="${W-pad-6}" y="${Y(z.hi)}" height="${Math.max(2,Y(z.lo)-Y(z.hi))}" fill="${L?'rgba(47,191,113,.13)':'rgba(255,107,107,.13)'}" stroke="${L?'#2fbf71':'#ff6b6b'}" stroke-dasharray="4 3"/><text x="${W-8}" y="${Y(z.hi)-3}" text-anchor="end" font-size="11" fill="${L?'#2fbf71':'#ff6b6b'}">${esc(z.n)} ${z.side||''} ${scLbl(z)}</text>`}
   if(xi>0)s+=`<line x1="${X(xi)}" x2="${X(xi)}" y1="4" y2="${H-16}" stroke="#8b94a5" stroke-dasharray="3 3"/><text x="${X(xi)+3}" y="${H-4}" font-size="11" fill="#8b94a5">글 ${scWhen(x.t)}</text>`;
   s+=`<polyline fill="none" stroke="#e6e9ef" stroke-width="1.4" points="${A.map((b,i)=>X(i).toFixed(1)+','+Y(b.c).toFixed(1)).join(' ')}"/>`;
-  [mn+sp*.04,(mn+mx)/2,mx-sp*.04].forEach(v=>s+=`<text x="2" y="${Y(v)+4}" font-size="10.5" fill="#8b94a5">${(v/1000).toFixed(1)}K</text>`);
+  [mn+sp*.04,(mn+mx)/2,mx-sp*.04].forEach(v=>s+=`<text x="2" y="${Y(v)+4}" font-size="10.5" fill="#8b94a5">${pxK(v,1)}</text>`);
   return s+'</svg>'}
 function scCardHTML(x,B,next){const sc=x.sc,Z=scZones(sc),last=B.length?B[B.length-1].c:NaN,tEnd=next?next.t:null,man=store.get('scenMan',{})[x.id]||{};
   const J=Z.map(z=>({z,j:scJudge(z,B,x.t,tEnd)}));const first=J.filter(o=>o.j.st==='도착').sort((a,b)=>a.j.ti-b.j.ti)[0];
   const row=o=>{const z=o.z,j=o.j,L=z.side==='롱',d=isFinite(last)?((last<z.lo?z.lo/last-1:last>z.hi?z.hi/last-1:0)*100):NaN;
     const st=j.st==='도착'?`<b class="${j.res==='성공'?'ok':j.res==='실패'?'bad':'warn'}">${scWhen(j.ti)} 도착 · ${esc(j.res)}</b> <span class="mut">(최대 ${(j.mf*100).toFixed(1)}%)</span>`:j.st==='미도착'?`<span class="mut">미도착 · 지금가에서 ${isFinite(d)?(d>0?'+':'')+d.toFixed(1)+'%':'–'}</span>`:`<span class="mut">${esc(j.st)}</span>`;
     return`<div class="kline ${j.res==='성공'?'ok':j.res==='실패'?'bad':''}"><small>${esc(z.n)}</small><b style="color:${L?'#2fbf71':'#ff6b6b'}">${esc(z.side||'?')} ${scLbl(z)}</b><span>${st}</span>${z.basis?`<span class="mut" style="width:100%">근거: ${esc(z.basis)}</span>`:''}${z.inv?`<span class="mut" style="width:100%">무효화: ${esc(z.inv)}</span>`:''}</div>`};
-  const now=sc.now?`<div class="stat" style="margin-top:8px"><small>지금 ${sc.now.rng?Math.round(sc.now.rng.lo/100)/10+'~'+Math.round(sc.now.rng.hi/100)/10+'K':''}</small><b>${sc.now.side?esc(sc.now.side)+' 우위':''} ${sc.now.odds?sc.now.odds.join(':'):''}</b>${sc.now.odds?`<div class="bpbar"><i style="width:${(sc.now.odds[0]/(sc.now.odds[0]+sc.now.odds[1])*100).toFixed(0)}%;background:${sc.now.side==='숏'?'#ff6b6b':'#2fbf71'}"></i></div>`:''}<span class="mut" style="font-size:12.5px;display:block;margin-top:4px">${sc.now.notes.map(esc).join(' · ')}</span></div>`:'';
+  const now=sc.now?`<div class="stat" style="margin-top:8px"><small>지금 ${sc.now.rng?(sc.now.rng.lo>=1000?Math.round(sc.now.rng.lo/100)/10+'~'+Math.round(sc.now.rng.hi/100)/10+'K':pxS(sc.now.rng.lo)+'~'+pxS(sc.now.rng.hi)):''}</small><b>${sc.now.side?esc(sc.now.side)+' 우위':''} ${sc.now.odds?sc.now.odds.join(':'):''}</b>${sc.now.odds?`<div class="bpbar"><i style="width:${(sc.now.odds[0]/(sc.now.odds[0]+sc.now.odds[1])*100).toFixed(0)}%;background:${sc.now.side==='숏'?'#ff6b6b':'#2fbf71'}"></i></div>`:''}<span class="mut" style="font-size:12.5px;display:block;margin-top:4px">${sc.now.notes.map(esc).join(' · ')}</span></div>`:'';
   return{first,J,html:`<div class="row sb"><b style="font-size:15px">${esc(sc.title||'(제목 없음)')}</b><span class="mut" style="font-size:12.5px">${scWhen(x.t)} · ${esc(x.src||'붙여넣기')}${tEnd?' · 다음 글로 교체됨':''}</span></div>
    ${sc.box?`<div class="mut" style="font-size:13px;margin:2px 0">큰 틀: ${Math.round(sc.box.lo/1000)}~${Math.round(sc.box.hi/1000)}K 박스 · 지금가 ${isFinite(last)?Math.round(last).toLocaleString():'–'}</div>`:`<div class="mut" style="font-size:13px;margin:2px 0">지금가 ${isFinite(last)?Math.round(last).toLocaleString():'–'}</div>`}
    ${J.map(row).join('')}${now}
@@ -3157,7 +3161,7 @@ function machFinal(M){if(!M.lv||!M.lv.C)return null;const C=M.lv.C,c0=mcC().repl
   const Z=G.filter(g=>g.k>=2).sort((a,b)=>b.k-a.k||b.lo-a.lo).slice(0,4).sort((a,b)=>b.lo-a.lo);
   const show=S.filter(x=>!/^주봉 저점/.test(x.n)||Z.some(g=>g.it.includes(x))).reverse();
   return{type,L:show,Z,fam}}
-function machFinalHTML(M){const F=machFinal(M);if(!F)return'';const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':Math.round(v).toLocaleString();
+function machFinalHTML(M){const F=machFinal(M);if(!F)return'';const K=v=>pxK(v);
   const TN={coin:'코인(사이클)',index:'지수(계단식)',memory:'메모리 반도체(사이클 + 코스피·반도체 지수)',stock:'개별주'}[F.type];
   const zl=g=>`${K(g.lo)}${g.hi>g.lo*1.005?'~'+K(g.hi):''}`;
   const head=F.Z.length?F.Z.map((g,i)=>`<b style="font-size:15px">${zl(g)}</b> <span class="mut">(${g.k}가지 겹침)</span>`).join(' · '):'<span class="mut">2가지 이상 겹치는 곳 없음</span>';
@@ -3170,7 +3174,7 @@ function machFinalHTML(M){const F=machFinal(M);if(!F)return'';const K=v=>v>=1000
    ${M.cyc?`<div class="mut" style="font-size:12.5px;margin-top:6px">바닥 시간 창(지난 사이클 363~410일): ${M.cyc.w1} ~ ${M.cyc.w2} · 이번 최저 ${K(M.cyc.low)} (${M.cyc.dd.toFixed(0)}%)</div>`:''}</div>`}
 /* BTC 장기 분할 자리 — 원장 (나) (동령 선택 12/15, 3번 계산). 금액 같게 3번 → 평단 39,778. 계획이지 검증된 예측 아님 */
 const BTC_PLAN={tag:'원장 (나)',P:[44169,40000,36000],avg:39778,worst:[['30K',-24.6],['24.0K',-39.7],['역대 최악 사이클',-58.4]]};
-function machBuyPlan(M){const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':Math.round(v).toLocaleString();let pk,lv,low,src;
+function machBuyPlan(M){const K=v=>pxK(v);let pk,lv,low,src;
   if(M.cyc){pk=M.cyc.ath;lv=BTC_PLAN.P.map(p=>p/pk-1);low=M.cyc.low;src=`<b>${BTC_PLAN.tag}</b> — 동령 선택 12/15 · 금액 같게 3번 → 평단 ${K(BTC_PLAN.avg)} · <span class="tr wait">계획</span>`}
   else if(M.dds&&M.dds.hot){pk=M.dds.cur.pk;const r=M.dds.run;lv=[0.6,0.5,0.4].map(k=>Math.pow(r,k-1)-1);low=M.dds.cur.tr||M.last;src=`급등 뒤 방식 — 2년 저점 ${K(M.dds.lo2)}에서 ${r.toFixed(1)}배 오른 만큼의 60%·50%·40%가 남는 가격`}
   else if(M.dds){pk=M.dds.cur.pk;lv=[M.dds.md,M.dds.mn,M.dds.mn-0.10];low=M.dds.cur.tr||M.last;src='이 종목 과거 큰 하락폭의 중간·최대·최대−10%p'}
@@ -3187,7 +3191,7 @@ function machBuyPlan(M){const K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':M
    ${(M.cyc||(M.dds&&M.dds.hot))?'':'<div class="mut" style="font-size:12.5px;margin-top:4px">2차는 1·2차 사이에 옛 꼭대기(전 고점)가 있으면 그 가격으로 맞춤 — 과거 14번(코인 제외)에서 3년 수익 중간값 +29% → +38.5%, 한 번에 사기(+23%)보다 나은 경우 10 → 11번.</div>'}
    <div class="mut" style="font-size:12.5px;margin-top:6px">${M.cyc?'<b>아래 과거 시험은 사이트 원래 방식(사이클 하락폭) 기준 — (나) 자리 자체는 시험 안 함.</b> ':''}과거 시험(큰 꼭대기 17번 — 나스닥·코스피·삼전·하닉·BTC): 이 계획이 '고점 −20%에서 한 번에 사기'보다 3년 뒤 수익이 높았던 경우 <b>13/17</b>, 중간값 +31% vs +27%. 평균 단가는 바닥보다 36% 위 vs 98% 위. 크게 이긴 건 BTC(2017 +227% vs +37%, 2021 +352% vs +63%)와 2026 폭락(손실 −11~−21% vs −30~−49%), 진 건 2020 나스닥처럼 V자로 빨리 오른 경우(+27% vs +77%). 바닥 가격을 맞히는 게 아니라 '어디서 나눠 살지'를 정하는 용도예요.</div>
    <div style="border-top:1px dashed #8b94a555;margin-top:8px;padding-top:6px;font-size:13px"><b>매도 시점 · 하락장 숏: 규칙 없음</b> <span class="tr bad">시험 C·D 실패</span> <span class="mut" style="font-size:12px">(그의 방식으로는 시험 안 됨 — 일봉으로 옮긴 내 규칙이 실패)</span><br><span class="mut" style="font-size:12.5px">C(꺾임 확인 뒤 팔고 되사기): 그냥 들고 있기보다 끝 가치 3~10% 낮음, 낙폭은 거의 같음. D(3단계 하락장 숏, 일봉): −0.02R로 무작위 방향과 같음. 지금 따를 것은 강사 원칙 <b>'목표 시기까지 버티기'</b>. 고점판독 매도(C2)·노라무 60분봉 숏(D2) 시험이 끝나면 바꿔요.</span></div></div>`}
-function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString(),K=v=>v>=1000?(v/1000).toFixed(v>=100000?0:1)+'K':f(v);
+function machSummary(M){const PL=machPlan(M),f=v=>pxN(v),K=v=>pxK(v);
   let big='';
   if(M.cyc){const c=M.cyc,inZ=c.low<=c.z2&&c.low>=c.z1;big=`장기 바닥 구간 <b>${K(c.z1)} ~ ${K(c.z2)}</b> (지난 사이클 하락폭으로 계산). 이번 최저 ${K(c.low)}${inZ?' → <b>이미 그 안</b>: 장투는 모으는 구간, 단타는 박스 끝에서만':c.low>c.z2?' → 아직 그 위':' → 그 아래까지 내려감'}.`}
   else{const gs=M.lv?M.lv.G.filter(g=>g.hi<M.last*0.92).sort((a,b)=>b.it.length-a.it.length||b.lo-a.lo).slice(0,2).sort((a,b)=>b.lo-a.lo):[],z=M.dds&&M.dds.zone;
@@ -3203,7 +3207,7 @@ function machSummary(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString()
    ['아래로 가면',`<b>${K(S.p)}</b> (${esc(S.why)}) 에서 받치는지 → 받치면 롱 자리. ${PL.S1?`더 밀리면 박스 하단 <b>${K(M.box.lo)}</b>, `:''}박스 아래로 날봉 마감하면 <b>${K(PL.S3.p)}</b>까지 열림`],
    ['먼저 닿을 쪽',`위 ${Math.round(PL.pUp*100)}% · 아래 ${100-Math.round(PL.pUp*100)}% <span class="mut">(거리만으로 계산한 출발점 — 예측 아님)</span>`]];
   return`<div style="border:1px solid var(--line,#2a2f3a);border-radius:10px;padding:10px 12px;margin:2px 0 10px;background:rgba(240,180,41,.04)"><div style="font-weight:700;margin-bottom:6px">한눈에 — ${esc(M.name)}</div>${rows.map(([k,v])=>`<div style="display:flex;gap:10px;padding:4px 0;font-size:14px;line-height:1.5"><span class="mut" style="min-width:84px">${k}</span><span>${v}</span></div>`).join('')}</div>`}
-function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*1000).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'});
+function machHTML(M){const f=v=>pxN(v),dt=t=>new Date(t*1000).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'});
   const fr=(n,x)=>x?`<div class="stat"><small>${n}</small><b class="${x.d==='상승'?'ok':x.d==='하락'?'bad':'warn'}">${x.d}</b><span class="mut" style="font-size:12px;display:block">녹색선 ${f(x.safe)} ${M.last>=x.safe?'위':'아래'} · 칼만 ${x.kg?'초록':'빨강'}</span></div>`:'';
   return`${machSummary(M)}${machBuyPlan(M)}${machPlanHTML(M)}<details style="margin-top:10px"><summary style="font-size:13.5px;font-weight:600;cursor:pointer">자세히 보기 — 프레임 방향 · 근거 선 · 장기 계산</summary><div style="margin-top:8px">${machFinalHTML(M)}<div class="mut" style="font-size:13px;margin-bottom:4px"><b>${esc(M.name)}</b>${M.dd?' · 일봉 기준(장중 자료 없음)':''}</div><div class="kline"><small>큰 틀</small><b>${f(M.box.lo)} ~ ${f(M.box.hi)} 박스</b><span class="mut">최근 30일 최저점(${dt(M.box.tlo)}) → 그 뒤 최고점(${dt(M.box.thi)})</span></div>
   <div class="kline ${M.where==='박스 가운데'?'warn':''}"><small>지금 위치 <span class="tr ref">참고</span></small><b>${f(M.last)} · 기계 박스의 ${Math.round(M.pos*100)}%</b><span>${M.where}${M.where==='박스 가운데'?' → 관망 구간 (강사 원칙: 박스 가운데는 흔들기, 끝에서만)':''}</span></div>
@@ -3216,7 +3220,7 @@ function machHTML(M){const f=v=>Math.round(v).toLocaleString(),dt=t=>new Date(t*
    <span style="width:100%">지난 고점→바닥: 2013 −86.9%(410일, 공개 기록) · 2017 −84.1%(363일) · 2021 −77.3%(376일) → 하락폭이 사이클마다 줄어드는 추세를 이으면 이번엔 <b>−65~−73%</b> → <b>${Math.round(M.cyc.z1).toLocaleString()} ~ ${Math.round(M.cyc.z2).toLocaleString()}</b> (장기 매집 구간 후보)</span>
    <span style="width:100%">바닥까지 걸린 날: 363~410일 → 이번 사이클이면 ${M.cyc.w1} ~ ${M.cyc.w2}. 지금은 ${M.cyc.days>410?'그 창을 지났어요':M.cyc.days>=363?'그 창 안이에요':'그 창 전이에요'}.</span>
    <span class="mut" style="width:100%">강사의 36~44K(장기 매집)·44K(최종 목표)와 같은 범위예요. 다만 사이클이 3번뿐이라 통계로 검증할 수는 없어요 — 큰 그림의 '틀'로만 쓰세요.</span></div>`:''}
-  ${M.dds&&!M.cyc?(()=>{const D=M.dds,f=v=>Math.round(v).toLocaleString(),pc=v=>(v*100).toFixed(0)+'%',fd=t=>new Date(t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'});
+  ${M.dds&&!M.cyc?(()=>{const D=M.dds,f=v=>pxN(v),pc=v=>(v*100).toFixed(0)+'%',fd=t=>new Date(t*1000).toLocaleDateString('ko-KR',{year:'2-digit',month:'numeric'});
     return`<div class="kline ${M.cyc?'':'warn'}"><small style="width:118px">과거 큰 하락</small><span style="width:100%">이 종목이 고점 대비 ${pc(D.th)} 넘게 빠진 최근 ${D.ev.length}번: ${D.ev.map(e=>`${fd(e.pt)} ${pc(e.dd)}`).join(' · ')} → 중간 ${pc(D.md)} (범위 ${pc(D.mx)}~${pc(D.mn)}), 고점→바닥 중간 ${Math.round(D.dmed)}일</span>
     <span style="width:100%">지금: 고점 ${f(D.cur.pk)}(${fd(D.cur.pt)}) 대비 ${D.cur.tr?'최저 '+f(D.cur.tr)+' ('+pc(D.cur.dd)+')':'현재 '+pc(D.cur.dd)} → 과거 하락폭을 대면 바닥 구간 후보 <b>${f(D.zone[2])} ~ ${f(D.zone[0])}</b> (중간 ${f(D.zone[1])})</span>
     <span class="mut" style="width:100%">${M.cyc?'BTC는 위 사이클 칸(하락폭이 줄어드는 추세)이 더 맞는 방식이에요.':'코인·메모리 반도체처럼 사이클로 움직이는 종목에 잘 맞는 방식이에요. 지수는 아래 장기 시야의 전 고점·고점 대비 −%를 같이 보세요.'}</span></div>`})():''}
@@ -3263,9 +3267,9 @@ function machDraw(M,PL){const B=M.H4.slice(-90),W=Math.max(360,($('#mcBox').clie
   const n=B.length+fut,X=i=>padL+i*(W-padL-padR)/n,Y=v=>8+(mx-v)/(mx-mn)*(Hh-26),cw=Math.max(1,(W-padL-padR)/n*0.6);
   let s=`<svg width="100%" viewBox="0 0 ${W} ${Hh}" style="display:block;background:#0e1014;border-radius:8px">`;
   s+=`<rect x="${X(0)}" y="${Y(M.box.hi)}" width="${X(n)-X(0)}" height="${Y(M.box.lo)-Y(M.box.hi)}" fill="rgba(240,180,41,.05)" stroke="#f0b429" stroke-dasharray="3 4" stroke-width=".8"/>`;
-  s+=`<rect x="${X(0)}" y="${Y(PL.R1.hi)}" width="${X(n)-X(0)}" height="${Math.max(3,Y(PL.R1.lo)-Y(PL.R1.hi))}" fill="rgba(255,107,107,.16)"/><text x="${W-padR+4}" y="${Y((PL.R1.lo+PL.R1.hi)/2)+4}" font-size="10.5" fill="#ff6b6b">${(PL.R1.lo/1000).toFixed(1)}K</text>`;
-  if(PL.S1)s+=`<line x1="${X(0)}" x2="${X(n)}" y1="${Y(PL.S1.p)}" y2="${Y(PL.S1.p)}" stroke="#2fbf71" stroke-dasharray="4 3"/><text x="${W-padR+4}" y="${Y(PL.S1.p)+4}" font-size="10.5" fill="#2fbf71">${(PL.S1.p/1000).toFixed(1)}K</text>`;
-  [[M.box.hi,'박스 위'],[M.box.lo,'박스 아래']].forEach(([v,t])=>s+=`<text x="${W-padR+4}" y="${Y(v)+4}" font-size="10.5" fill="#f0b429">${(v/1000).toFixed(1)}K</text>`);
+  s+=`<rect x="${X(0)}" y="${Y(PL.R1.hi)}" width="${X(n)-X(0)}" height="${Math.max(3,Y(PL.R1.lo)-Y(PL.R1.hi))}" fill="rgba(255,107,107,.16)"/><text x="${W-padR+4}" y="${Y((PL.R1.lo+PL.R1.hi)/2)+4}" font-size="10.5" fill="#ff6b6b">${pxK(PL.R1.lo,1)}</text>`;
+  if(PL.S1)s+=`<line x1="${X(0)}" x2="${X(n)}" y1="${Y(PL.S1.p)}" y2="${Y(PL.S1.p)}" stroke="#2fbf71" stroke-dasharray="4 3"/><text x="${W-padR+4}" y="${Y(PL.S1.p)+4}" font-size="10.5" fill="#2fbf71">${pxK(PL.S1.p,1)}</text>`;
+  [[M.box.hi,'박스 위'],[M.box.lo,'박스 아래']].forEach(([v,t])=>s+=`<text x="${W-padR+4}" y="${Y(v)+4}" font-size="10.5" fill="#f0b429">${pxK(v,1)}</text>`);
   B.forEach((b,i)=>{const up=b.close>=b.open,c=up?'#26a69a':'#ef5350',x=X(i);s+=`<line x1="${x}" x2="${x}" y1="${Y(b.high)}" y2="${Y(b.low)}" stroke="${c}"/><rect x="${x-cw/2}" y="${Y(Math.max(b.open,b.close))}" width="${cw}" height="${Math.max(1,Math.abs(Y(b.open)-Y(b.close)))}" fill="${c}"/>`});
   // 경로: 각 다리의 길이(봉 수)는 최근 4H 평균 움직임으로 어림
   const mv=M.mv4||0.01;const col={높음:'#f0b429',중간:'#e7eaf0',낮음:'#6b7280'},wd={높음:2.6,중간:1.4,낮음:1.1};
@@ -3274,7 +3278,7 @@ function machDraw(M,PL){const B=M.H4.slice(-90),W=Math.max(360,($('#mcBox').clie
     const e=pts[pts.length-1];s+=`<circle cx="${e[0]}" cy="${e[1]}" r="3" fill="${c}"/><text x="${Math.min(e[0]+5,W-padR-14)}" y="${e[1]+4}" font-size="11.5" font-weight="700" fill="${c}">${p.id}</text>`});
   s+=`<line x1="${X(B.length-1)}" x2="${X(B.length-1)}" y1="6" y2="${Hh-18}" stroke="#3a4252" stroke-dasharray="2 3"/><text x="${X(B.length-1)+4}" y="${Hh-6}" font-size="10.5" fill="#8b94a5">지금 · ${M.barLbl}</text>`;
   return s+'</svg>'}
-function machPlanHTML(M){const PL=machPlan(M),f=v=>Math.round(v).toLocaleString();
+function machPlanHTML(M){const PL=machPlan(M),f=v=>pxN(v);
   return`<div class="row sb" style="margin:10px 0 4px"><b style="font-size:14.5px">시나리오 그림 <span class="tr wait">기계 초안 · 미검증</span></b><span class="mut" style="font-size:12px">정렬 점수 ${PL.score>0?'+':''}${PL.score} (주3·날2·4H1·1H0.5, 상승+ 하락−) → ${PL.bear?'하락 정렬':PL.bull?'상승 정렬':'엇갈림'}</span></div>
   ${machDraw(M,PL)}
   <div class="stat" style="margin:6px 0"><small>기본 확률 (거리만으로 계산 · 무작위 걸음 기준)</small><b>위 저항 먼저 ${Math.round(PL.pUp*100)}% · 아래 지지 먼저 ${100-Math.round(PL.pUp*100)}%</b><span class="mut" style="font-size:12px;display:block">과거 651일에서 실제와 거의 같았어요(구간별 ±5%p 안팎, 0.3~0.5 구간만 실제가 13%p 낮음). 예측이 아니라 출발점이에요.</span></div>
@@ -3310,7 +3314,7 @@ function buildScen(){scenItems=[];if(!S.bars||!S.bars.length||!store.get('scenSh
     scenItems.push({k:'box',t0:floorBar(MC.box.tlo),t1:null,top:MC.box.hi,bot:MC.box.lo,fill:'rgba(240,180,41,.03)',stroke:'#f0b429',dash:[3,4],label:'기계 큰 틀 박스 · 참고 (강사 박스와 다를 수 있음, 검증 3/9)',lc:'#f0b429'})}catch(e){}}if(S.contract!=='BTC_USDT')return;const L=scAll();if(!L.length)return;const x=L[L.length-1];
   for(const z of scZones(x.sc)){const Lg=z.side==='롱',col=Lg?'#2fbf71':'#ff6b6b';scenItems.push({k:'box',t0:floorBar(Math.floor(x.t)),t1:null,top:z.hi,bot:z.lo,fill:Lg?'rgba(47,191,113,.08)':'rgba(255,107,107,.08)',stroke:col,dash:[2,4],label:`[시나리오 ${z.n}] ${z.side||''} ${fmtP(z.lo)}~${fmtP(z.hi)}`,lc:col})}}
 $('#scPrev').addEventListener('click',()=>{const sc=scParse($('#scRaw').value),Z=scZones(sc);
-  $('#scPreview').innerHTML=Z.length?`<div class="mut" style="font-size:12.5px">읽은 결과 — 큰 틀: ${sc.box?Math.round(sc.box.lo/1000)+'~'+Math.round(sc.box.hi/1000)+'K':'없음'} · 지금: ${sc.now?esc(sc.now.txt)+' '+(sc.now.side||'')+' '+(sc.now.odds||[]).join(':'):'없음'}</div>`+Z.map(z=>`<div class="kline"><small>${esc(z.n)}</small><b style="color:${z.side==='롱'?'#2fbf71':'#ff6b6b'}">${esc(z.side||'방향?')} ${Math.round(z.lo).toLocaleString()} ~ ${Math.round(z.hi).toLocaleString()}</b><span class="mut">${esc(z.txt)}</span></div>`).join(''):'<div class="bad">자리를 못 읽었어요. "시나리오 A", "- 자리: 51K ~ 52K", "- 1차: 44K → 롱" 같은 줄이 있어야 해요.</div>'});
+  $('#scPreview').innerHTML=Z.length?`<div class="mut" style="font-size:12.5px">읽은 결과 — 큰 틀: ${sc.box?(sc.box.lo>=1000?Math.round(sc.box.lo/1000)+'~'+Math.round(sc.box.hi/1000)+'K':pxS(sc.box.lo)+'~'+pxS(sc.box.hi)):'없음'} · 지금: ${sc.now?esc(sc.now.txt)+' '+(sc.now.side||'')+' '+(sc.now.odds||[]).join(':'):'없음'}</div>`+Z.map(z=>`<div class="kline"><small>${esc(z.n)}</small><b style="color:${z.side==='롱'?'#2fbf71':'#ff6b6b'}">${esc(z.side||'방향?')} ${Math.round(z.lo).toLocaleString()} ~ ${Math.round(z.hi).toLocaleString()}</b><span class="mut">${esc(z.txt)}</span></div>`).join(''):'<div class="bad">자리를 못 읽었어요. "시나리오 A", "- 자리: 51K ~ 52K", "- 1차: 44K → 롱" 같은 줄이 있어야 해요.</div>'});
 $('#scSave').addEventListener('click',()=>{const raw=$('#scRaw').value.trim();if(!raw)return;if(!scZones(scParse(raw)).length){toast('자리를 못 읽어서 저장 안 했어요');return}
   const tv=$('#scTime').value,t=tv?Math.floor(new Date(tv).getTime()/1000):Math.floor(Date.now()/1000);const L=store.get('scen',[]);L.push({id:'p'+t+'_'+raw.length,t,raw,src:'붙여넣기'});store.set('scen',L);
   $('#scRaw').value='';$('#scPreview').innerHTML='';$('#scAddBox').open=false;toast('시나리오를 저장했어요');renderScen()});
