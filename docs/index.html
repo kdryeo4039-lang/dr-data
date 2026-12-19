@@ -800,7 +800,7 @@ $$('#blTf button').forEach(b=>b.addEventListener('click',()=>{BL.tf=b.dataset.tf
 function fmt(n,d=2){return isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:d}):'–'}
 function fmtPx(n){if(!isFinite(n))return'–';const a=Math.abs(n);return n.toLocaleString('en-US',{maximumFractionDigits:a>=1000?1:a>=1?4:a>=.01?5:8})}
 /* 12/19 (동령): 가격 표시를 크기에 맞게 — 1,000 이상은 예전 그대로, 그 아래는 숫자 그대로(XRP 1.8734 · NVDA 139.4) */
-function pxS(v){const a=Math.abs(v);return a>=100?v.toLocaleString('en-US',{maximumFractionDigits:1}):a>=1?v.toLocaleString('en-US',{maximumFractionDigits:4}):String(+v.toPrecision(4))}
+function pxS(v){const a=Math.abs(v);return v.toLocaleString('en-US',{maximumFractionDigits:a>=100?1:a>=10?2:a>=1?4:Math.min(10,3-Math.floor(Math.log10(a||1e-10)))})}
 function pxK(v,kd){if(!isFinite(v))return'–';const a=Math.abs(v);return a>=1000?(v/1000).toFixed(kd!=null?kd:(a>=100000?0:1))+'K':pxS(v)}
 function pxN(v){if(!isFinite(v))return'–';return Math.abs(v)>=1000?Math.round(v).toLocaleString():pxS(v)}
 function fmtP(n){return isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:S.prec,maximumFractionDigits:S.prec}):'–'}
