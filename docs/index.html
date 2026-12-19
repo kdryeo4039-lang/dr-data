@@ -3247,15 +3247,15 @@ function machPlan(M){
   const mid=(R1.lo+R1.hi)/2,s1=S1?S1.p:null;
   const P=[];
   P.push({id:'A',name:'반등 → 위 저항에서 막힘 → 하락',path:[last,...(s1&&bear?[]:[]),mid,s1||(lo+H*0.25),lo],
-    trig:`${Math.round(R1.lo).toLocaleString()}~${Math.round(R1.hi).toLocaleString()}(${R1.why})까지 반등 뒤 윗꼬리·하방 마감`,act:'위 저항에서 숏, 박스 하단 쪽 익절',inv:`위 저항 위 날봉 마감`,rank:bear?'높음':bull?'낮음':'중간'});
+    trig:`${pxN(R1.lo)}~${pxN(R1.hi)}(${R1.why})까지 반등 뒤 윗꼬리·하방 마감`,act:'위 저항에서 숏, 박스 하단 쪽 익절',inv:`위 저항 위 날봉 마감`,rank:bear?'높음':bull?'낮음':'중간'});
   P.push({id:'B',name:'아래 먼저 → 지지에서 반등',path:[last,s1||(lo+H*0.25),last+(mid-last)*0.6],
-    trig:`${s1?Math.round(s1).toLocaleString()+'('+S1.why+')':'박스 아래쪽'}까지 밀린 뒤 ${M.dd?'일봉':'1H'} 반등 신호`,act:'지지에서 짧게 롱(큰 방향 반대면 단타·½)',inv:`${s1?Math.round(s1*0.99).toLocaleString():Math.round(lo).toLocaleString()} 아래 마감`,rank:bear?'중간':'높음'});
+    trig:`${s1?pxN(s1)+'('+S1.why+')':'박스 아래쪽'}까지 밀린 뒤 ${M.dd?'일봉':'1H'} 반등 신호`,act:'지지에서 짧게 롱(큰 방향 반대면 단타·½)',inv:`${s1?pxN(s1*0.99):pxN(lo)} 아래 마감`,rank:bear?'중간':'높음'});
   P.push({id:'C',name:'박스 하단까지 → 하단에서 반등',path:[last,lo*1.005,lo+H*0.35],
-    trig:`${Math.round(lo).toLocaleString()}(${S2.why}) 재시험`,act:'박스 하단 롱(끝에서만)',inv:`${Math.round(lo*0.985).toLocaleString()} 아래 날봉 마감`,rank:'중간'});
+    trig:`${pxN(lo)}(${S2.why}) 재시험`,act:'박스 하단 롱(끝에서만)',inv:`${pxN(lo*0.985)} 아래 날봉 마감`,rank:'중간'});
   P.push({id:'D',name:'위 저항 돌파(무효화) → 다음 저항',path:[last,mid,R1.hi*1.01,R2.p],
-    trig:`위 저항 위 날봉 마감`,act:'숏 시나리오 접기, 눌림 롱',inv:`다시 ${Math.round(R1.lo).toLocaleString()} 아래 마감`,rank:bull?'중간':'낮음',to:R2});
+    trig:`위 저항 위 날봉 마감`,act:'숏 시나리오 접기, 눌림 롱',inv:`다시 ${pxN(R1.lo)} 아래 마감`,rank:bull?'중간':'낮음',to:R2});
   P.push({id:'E',name:'박스 하단 이탈 → 아래로 열림',path:[last,lo,lo*0.995+H*0.08,S3.p],
-    trig:`${Math.round(lo).toLocaleString()} 아래 날봉 마감`,act:'박스 롱 접기, 되돌림 숏',inv:`다시 박스 안 마감`,rank:bear?'중간':'낮음',to:S3});
+    trig:`${pxN(lo)} 아래 날봉 마감`,act:'박스 롱 접기, 되돌림 숏',inv:`다시 박스 안 마감`,rank:bear?'중간':'낮음',to:S3});
   // 12/11 백테스트(2025-02~2026-11, 651일): '정렬로 고른 방향'은 첫 방향 44%로 동전보다 못했고, '가까운 쪽에 먼저 닿는다'가 79% → 등급은 거리로
   const dUp=R1.lo/last-1,dDn=1-(s1||lo)/last,upFirst=dUp<dDn;const pUp=dDn/(dUp+dDn);
   P.forEach(q=>{q.rank=q.id==='A'?(upFirst?'높음':'중간'):q.id==='B'?(upFirst?'중간':'높음'):q.id==='C'?(S1&&!upFirst?'중간':'중간'):'낮음'});
