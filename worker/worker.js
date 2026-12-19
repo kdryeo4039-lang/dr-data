@@ -26,7 +26,7 @@
 
 const GATE = 'https://api.gateio.ws/api/v4/futures/usdt/';
 const FM = 0.0002, FT = 0.0005;
-const DEF = { seed: 3685, risk: 1, r1: 18.5, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 96, cprR: 0.7, testR: 1, auto: 'off', autoMax: 3, autoLoss: 2 };
+const DEF = { seed: 3685, risk: 1, r1: 18.5, ctr: 'half', near: 1.5, c: 'BTC_USDT', life: 96, postZones: 'off', cprR: 0.7, testR: 1, auto: 'off', autoMax: 3, autoLoss: 2 };
 
 export default {
   async fetch(req, env, ctx) {
@@ -212,7 +212,12 @@ async function onMessage(env, m) {
   if (/^\/(아침|hb)$/.test(cmd[0]) && cmd[1] !== undefined && +cmd[1] >= 0 && +cmd[1] <= 23) { cfg.hb = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `아침 생존 알림: 매일 ${cfg.hb}시 (한국 시간)`); }
   if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
   if (/^\/(유효|life)$/.test(cmd[0]) && +cmd[1] > 0) { cfg.life = +cmd[1]; cfg.lifeSet = true; await putJ(env, 'cfg', cfg); return say(env, `새로 등록하는 자리는 ${cfg.life}시간 동안 감시해요.`); }
-  if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 매매 1번 위험 ${r1Of(cfg).toFixed(2)} USD 정액 (초반 단계)${cfg._rs.half ? ' (3연패 → 절반)' : ''} · 하루 한도 −${dayCap(cfg).toFixed(2)} USD · 누적 멈춤 −${cumCap().toFixed(2)} USD · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ${cfg.testR < 1 ? '½R' : '1R'} · ${cfg.c}`);
+  if (/^\/(글자리|postzones)$/.test(cmd[0])) {   // 12/19 (동령): 강사 글에서 봇 안 AI·낱말 규칙으로 자리 만들기 — 기본 꺼짐
+    if (/^(켜기|on)$/.test(cmd[1] || '')) cfg.postZones = 'on'; else if (/^(끄기|off)$/.test(cmd[1] || '')) cfg.postZones = 'off';
+    else return say(env, `강사 글 → 자리 만들기: ${cfg.postZones === 'on' ? '켜짐' : '꺼짐'}\n/글자리 켜기 · /글자리 끄기 (꺼져 있으면 강사 글은 받기만 하고 자리를 안 만들어요. /추가 자리·자동매매는 그대로)`);
+    await putJ(env, 'cfg', cfg); return say(env, `강사 글 → 자리 만들기 ${cfg.postZones === 'on' ? '켰어요 ⚠ 봇 안 AI가 지난 일·조건 문장을 자리로 읽을 수 있어요' : '껐어요 — 강사 글은 받기만 해요'}`);
+  }
+  if (/^\/(설정|cfg)$/.test(cmd[0])) return say(env, `시드 ${cfg.seed} · 매매 1번 위험 ${r1Of(cfg).toFixed(2)} USD 정액 (초반 단계)${cfg._rs.half ? ' (3연패 → 절반)' : ''} · 하루 한도 −${dayCap(cfg).toFixed(2)} USD · 누적 멈춤 −${cumCap().toFixed(2)} USD · 반대 방향 ${cfg.ctr} · 근접 ${cfg.near}% · 자리 유효 ${cfg.life}시간 (승인 안 한 [대기]는 24시간) · 강사 글 → 자리 ${cfg.postZones === 'on' ? '켜짐' : '꺼짐'} · 시험 신호 CPR 근사 거래량 ${cfg.cprR}배 이하 ${cfg.testR < 1 ? '½R' : '1R'} · ${cfg.c}`);
   if (cmd[0] === '/누적') {   // 원장: 누적 −277.5 USD(−15 × 18.5)면 멈춤 → 1개월 쉬고 복기 뒤 다시. 테스트넷→실계좌로 넘어갈 때도 씀
     if (cmd[1] === '초기화' && cmd[2] === '확인') { cfg.cumFrom = Date.now() / 1000; await putJ(env, 'cfg', cfg); return say(env, '누적 R을 지금부터 다시 셀게요. (지난 기록은 일지에 그대로 있어요)'); }
     return say(env, `누적 ${usd(cfg._rs.cum)} (${cfg._rs.net === 'live' ? '실계좌' : '테스트넷'}) · −${cumCap().toFixed(2)} USD면 자동 진입 멈춤. 다시 세려면 '/누적 초기화 확인'`);
@@ -236,7 +241,7 @@ async function onMessage(env, m) {
   if (/^\/(대기|wait)$/.test(cmd[0])) {   // /대기 3 — 승인 취소 (자동 대상에서 뺌)
     const ids = cmd.slice(1).filter(x => +x > 0).map(Number), hit = Z.filter(z => ids.includes(z.id) && !z.own);
     if (!hit.length) return say(env, '형식: /대기 3 (승인 취소 — 알림은 오고 자동 주문만 안 함)');
-    for (const z of hit) z.ap = 'wait';
+    for (const z of hit) { z.ap = 'wait'; z.exp = Math.min(z.exp, Date.now() / 1000 + WAIT_LIFE); }
     await putJ(env, 'zones', Z);
     for (const z of hit) await limitCancel(env, z.id, '대기로 되돌림');
     return say(env, hit.map(zLine).join('\n') + '\n⏸ 대기로 돌렸어요 — 자동 주문 대상에서 빠짐.');
@@ -328,6 +333,10 @@ ${sh.text}`);
   // 그 밖의 글 = 강사 글로 보고 자리 해석
   const px = await lastPrice(cfg.c);
   const src = (m.forward_origin || m.forward_from_chat) ? '전달된 글' : '붙여넣은 글';
+  if (cfg.postZones !== 'on') {   // 12/19 (동령): 기본 꺼짐 — 글만 보관하고 자리는 안 만듦 (/추가 자리·자동매매는 그대로)
+    try { const SC = await getJ(env, 'scen', []); SC.push({ t: Math.floor(Date.now() / 1000), px, text: text.slice(0, 12000) }); await putJ(env, 'scen', SC.slice(-30)); } catch (e) { }
+    return say(env, `📥 ${src} 받음 (${text.length}자) — 글에서 자리 만들기는 꺼져 있어요 (/글자리)`);
+  }
   // 12/8 고침: 긴 글은 AI가 30초를 넘겨 Cloudflare가 뒤 작업을 말없이 끊었음(봇 먹통) → 먼저 받았다고 답하고, AI는 시간 제한
   await say(env, `📥 ${src} 받았어요 (${text.length}자). 자리 읽는 중…`);
   // 시나리오 탭용: 강사 글 원문을 최근 30개까지 보관 (사이트 /scen, SITE_KEY 필요)
@@ -367,9 +376,10 @@ async function register(env, cfg, found, src, note = []) {
   const now = Date.now() / 1000, added = [];
   for (const f of found) {
     const dup = Z.find(z => z.sd === f.sd && !!z.own === !!f.own && (f.ln || z.ln ? z.ln === f.ln : z.lo <= f.hi * 1.001 && z.hi >= f.lo * 0.999));
-    if (dup) { dup.exp = now + cfg.life * 3600; if (f.inv && !dup.inv) dup.inv = f.inv; continue; }
+    if (dup) { dup.exp = apOf(dup) === 'wait' ? Math.min(now + cfg.life * 3600, dup.t + WAIT_LIFE) : now + cfg.life * 3600; if (f.inv && !dup.inv) dup.inv = f.inv; continue; }
     const z = { id: ++id, sd: f.sd, lo: f.lo, hi: f.hi, txt: f.txt, t: now, exp: now + cfg.life * 3600, near: false, st: 'new', own: !!f.own, ...(f.inv ? { inv: f.inv } : {}), ...(f.ln ? { ln: f.ln } : {}), ...(f.src ? { src: f.src } : {}) };
     if (!z.own) z.ap = (src === '직접 추가' || src === '녹색선') ? 'ok' : 'wait';   // 12/17 승인제: 강사 글에서 읽은 자리는 대기
+    if (z.ap === 'wait') z.exp = Math.min(z.exp, now + WAIT_LIFE);                    // 12/19: 승인 안 한 대기 자리는 24시간 뒤 스스로 사라짐
     Z.push(z); added.push(z);
   }
   await putJ(env, 'zones', Z);
@@ -388,6 +398,7 @@ async function register(env, cfg, found, src, note = []) {
   return say(env, lines.join('\n'), null, kb.length ? { inline_keyboard: kb } : null);
 }
 const zTag = z => z.own ? '[내]' : '[강사]';
+const WAIT_LIFE = 24 * 3600;   // 12/19 (동령): [대기] 자리 수명
 /* 12/17 자리 승인제 (동령 승인): ap = 'ok'(자동 대상) | 'wait'(대기). 예전에 저장된 자리(ap 없음)는 '직접 추가'·/녹색선 명령 자리만 승인, 나머지는 대기 */
 const isFlag = z => /원문 근거에 없음|원문과 다른 문장/.test(z.txt || '');
 const apOf = z => z.own ? 'own' : z.ap || ((z.txt === '직접 추가' || (z.ln && /\/녹색선으로/.test(z.txt || ''))) ? 'ok' : 'wait');
@@ -406,7 +417,7 @@ async function approve(env, Z, z, how) {   // /승인 · 버튼 공통
   if (how === 'limit' && !z.inv) return `#${z.id}는 무효화선이 없어서 지정가로 승인 못 해요. 먼저 /무효 ${z.id} 가격 → 다시 /승인 ${z.id} 지정가`;
   if (how === 'limit' && (await cfgOf(env)).stopFirst === 'no') return `지정가 방식은 막혀 있어요 — 거래소가 포지션 없을 때 손절 조건부를 거절했어요(/자동 연습 ⑧). 마감 방식으로: /승인 ${z.id}`;   // F3
   const was = apOf(z) === 'ok' ? howOf(z) : null;
-  z.ap = 'ok'; z.how = how; z.lpT = 0; await putJ(env, 'zones', Z);
+  z.ap = 'ok'; z.how = how; z.lpT = 0; z.exp = Math.max(z.exp, (z.t || Date.now() / 1000) + (await cfgOf(env)).life * 3600); await putJ(env, 'zones', Z);
   if (was === 'limit' && how !== 'limit') await limitCancel(env, z.id, '방식을 마감으로 바꿈');
   return `${zLine(z)}\n✅ 승인 — 자동 주문 대상 (${how === 'limit' ? `지정가: 자리 끝 ${fmt(edgeOf(z))} · 하드 손절 = 무효화선 ${fmt(z.inv)}의 1% 바깥` : '1H 마감 확인 뒤 시장가'})${isFlag(z) ? '\n⚠ 봇이 근거 확인 표시를 한 자리예요 — 강사 원문을 다시 확인하세요.' : ''}`;
 }
@@ -998,6 +1009,7 @@ async function autoLimit(env, cfg, z, mk, Z) {
   if (D.usd <= -dayCap(cfg)) { await rep(`오늘 ${usd(D.usd)} — 하루 손실 한도라 지정가 안 걸어요.`); return false; }
   if (cfg._rs.cum <= -cumCap()) { await rep(`누적 ${usd(cfg._rs.cum)} — 원장의 멈춤선이라 자동 진입 안 해요.`); return false; }
   if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) { await rep('날봉 반대 방향 막기(/반대 막기)라 지정가 안 걸어요.'); return false; }
+  if (z.sd === '롱' ? mk.last < z.lo : mk.last > z.hi) { await rep(`현재가 ${fmt(mk.last, P)}가 이미 자리 먼 끝 너머라 지정가 안 걸어요 (걸면 바로 체결돼 자리 밖에서 삼).`); return false; }   // 12/19 버그 고침
   const sh = sheet(z, mk, cfg, Z, 'limit', edge);
   if (sh.pass) { await rep(`지정가 안 걸었어요 — ${sh.text}`); return false; }
   if ((mk.last - sh.SL) * d <= 0) { await rep(`현재가 ${fmt(mk.last, P)}가 이미 손절 ${fmt(sh.SL, P)} 너머라 안 걸어요.`); return false; }
@@ -1149,6 +1161,7 @@ async function autoWatch(env, cfg) {
   } catch (e) {}
   if (t) { t.st = 'done'; t.R = R; t.res = how + ' (자동)'; t.tout = Date.now() / 1000; t.usd = R * t.R1; t.pnl = pnl; t.Ract = Ract; await putJ(env, 'trades', T); }
   const D = await autoDay(env); D.R += R; D.usd += R * A.R1; await putJ(env, 'autoDay', D);
+  if (R < 0) { try { const Z = await getJ(env, 'zones', []), z = Z.find(x => x.id === A.zid); if (z) { z.st = 'done'; await putJ(env, 'zones', Z); } } catch (e) {} }   // 12/19: 손절로 끝난 자리는 끝냄 — 같은 자리에 다시 들어가지 않음(일지 #2)
   await env.DR.delete('auto');
   return rep([`끝 — ${how} · 계획 기준 ${R >= 0 ? '+' : ''}${R.toFixed(2)}R`,
     Ract !== null ? `실제 체결 기준 ${Ract >= 0 ? '+' : ''}${Ract.toFixed(2)}R (실계좌 수수료로 환산) · 거래소 손익 ${pnl.toFixed(2)} USDT` : '실제 체결 손익은 못 받아왔어요',
@@ -1226,6 +1239,7 @@ async function tick(env) {
     const m = String(e.message || e).slice(0, 300), old = await env.DR.get('autoErr');
     if (old !== m) { await env.DR.put('autoErr', m); await say(env, `🤖 자동매매 감시 오류 (같은 오류는 한 번만 알려요)\n${m}`); }
   }
+  for (const z of Z) if (apOf(z) === 'wait' && z.t && z.exp > z.t + WAIT_LIFE) { z.exp = z.t + WAIT_LIFE; dirty = true; }   // 12/19: 예전에 저장된 대기 자리도 24시간
   const live = Z.filter(z => z.exp > now && z.st !== 'done');
   if (live.length !== Z.length) { Z = live; dirty = true; }
   if (!Z.length) { if (dirty) await putJ(env, 'zones', Z); return; }
@@ -1254,6 +1268,7 @@ async function tick(env) {
     if (LZ.length && !(await getJ(env, 'auto', null))) {
       for (const z of LZ) {
         const e = edgeOf(z), dist = Math.abs(last - e) / last * 100, inside = last >= z.lo && last <= z.hi;
+        if (z.sd === '롱' ? last < z.lo : last > z.hi) continue;   // 12/19 버그 고침(일지 #2): 값이 이미 자리 먼 끝 너머면 안 검 — 걸면 그 자리에서 바로 시장가처럼 체결됐음
         if (!(dist <= cfg.near || inside) || (z.lpT && now - z.lpT < 3600)) continue;
         if (!mk) { try { mk = await market(cfg.c); } catch (e) { break; } }
         z.lpT = now; dirty = true;
