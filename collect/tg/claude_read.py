@@ -53,7 +53,7 @@ def worth_reading(text, n_images):
 def build_request(text, images):
     content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': base64.b64encode(b).decode()}} for b in images]
     content.append({'type': 'text', 'text': '강사 글:\n' + (text or '(글 없음, 사진만)')})
-    return {'model': MODEL, 'max_tokens': 8000, 'system': SYSTEM, 'tools': [TOOL], 'tool_choice': {'type': 'tool', 'name': 'report'},
+    return {'model': MODEL, 'max_tokens': 8000, 'system': SYSTEM, 'tools': [TOOL], 'tool_choice': {'type': 'auto'},   # 이 모델은 도구 강제(tool·any) 안 됨 — 12/19 HTTP 400
             'messages': [{'role': 'user', 'content': content}]}
 
 
