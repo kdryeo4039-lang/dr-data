@@ -11,6 +11,9 @@ on:
       fsc:
         description: "금융위 주식시세 V2 시험 호출 (probe / 비우면 안 함)"
         default: ""
+      altlong:
+        description: "PREREG G 코인 긴 자료 받기 → dr-lab alt/ (get / 비우면 안 함)"
+        default: ""
       fscget:
         description: "금융위 주식시세 전 기간 받기 → dr-lab fsc/ (연도 범위 예 2020-2026 / 비우면 안 함)"
         default: ""
@@ -44,3 +47,7 @@ jobs:
         timeout-minutes: 330
         env: {DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", DRLAB_TOKEN: "${{ secrets.DRLAB_TOKEN }}"}
         run: python research/fsc_fetch.py ${{ inputs.fscget }}
+      - if: ${{ always() && inputs.altlong != '' }}
+        working-directory: collect
+        env: {DRLAB_TOKEN: "${{ secrets.DRLAB_TOKEN }}"}
+        run: python research/alt_long.py
