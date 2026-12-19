@@ -262,7 +262,7 @@ async def main():
     pics, pic_fail = 0, 0
     akey = E('ANTHROPIC_API_KEY') if (E('CLAUDE_READ') or '').lower() == 'on' else None
     if (E('CLAUDE_READ') or '').lower() == 'on':   # 값은 절대 안 찍음 — 있음/길이만
-        kind = ('API 키' if akey.startswith('sk-ant-api') else 'OAuth 토큰(Claude Code용 — API에 안 맞음)' if akey.startswith('sk-ant-oat') else '관리자 키(API 호출용 아님)' if akey.startswith('sk-ant-admin') else '알 수 없는 형식') if akey else ''
+        kind = ('sk-ant- 시작' if akey.startswith('sk-ant-') else 'sk-ant- 아님') if akey else ''   # 12/19: 키 종류(sk-ant-usr 등)가 여럿이라 시작만 봄 — 실제로 되는지는 아래 인증 확인으로
         chk = ''
         if akey:   # 돈 안 드는 확인: 모델 목록 요청 → 상태 코드만
             try:
