@@ -227,9 +227,11 @@ async function onMessage(env, m) {
   if (/^\/(상태|status)$/.test(cmd[0])) {
     const st = await getJ(env, 'st', { lastBar: 0 }), now = Date.now() / 1000, kst = t => t ? new Date((t + 9 * 3600) * 1000).toISOString().slice(5, 16).replace('T', ' ') : '없음';
     const late = !st.lastBar || now - (st.lastBar + 3600) > 2 * 3600;
-    const cr = await getJ(env, 'cron', {}), rk = await getJ(env, 'relay', null), g4 = await getJ(env, 'g429', null);
+    const cr = await getJ(env, 'cron', {}), rk = await getJ(env, 'relay', null), g4 = await getJ(env, 'g429', null), gl = await getJ(env, 'g429log', []);
     const g4l = g4 ? `\nGate 429 마지막: ${kst(g4.t)} ${g4.path}${g4.remain || g4.limit ? ` · 남은 ${g4.remain || '?'}/${g4.limit || '?'}` : ' · 남은 횟수 정보 없음'}${g4.retry ? ` · retry-after ${g4.retry}` : ''}` : '\nGate 429: 기록 없음';
-    return say(env, g4l.trim() + '\n' + `유저봇 호출(10분마다): ${!env.GH_DISPATCH ? 'GH_DISPATCH 없음 — 꺼짐' : !rk ? '아직 기록 없음' : rk.ok ? `정상 (${kst(rk.t)} 확인)` : `실패 ${rk.why} (${kst(rk.t)})`}\n1분 감시 마지막 기록: ${kst(cr.t)}${cr.ok ? ` (정상 ${kst(cr.ok)})` : ''}${cr.err ? `\n감시 오류 (${kst(cr.errT)}): ${cr.err.slice(0, 300)}` : ''}\n마지막 1H 점검: ${kst(st.lastBar && st.lastBar + 3600)} 봉 마감분 (처리 ${kst(st.done)})${late ? '\n⚠ 2시간 넘게 점검이 없어요 — 1분마다 감시(Cron)가 꺼졌거나 매번 오류로 멈추는 중' : ' ✅'}\n마지막 오류: ${st.err || '없음'}\n아침 알림: 매일 ${cfg.hb ?? 8}시`);
+    const mins = {}; for (const x of gl) { const m = new Date((x.t + 9 * 3600) * 1000).getUTCMinutes(), k = m === 0 ? ':00' : m === 1 ? ':01' : '그 밖'; mins[k] = (mins[k] || 0) + 1; }
+    const gll = gl.length ? `\nGate 429 최근 ${gl.length}건 (분별 ${Object.entries(mins).map(([k, v]) => `${k} ${v}`).join(' · ')}):\n` + gl.slice(-8).map(x => `· ${kst(x.t)}:${String(new Date((x.t + 9 * 3600) * 1000).getUTCSeconds()).padStart(2, '0')} ${x.path} 남은 ${x.remain || '?'}/${x.limit || '?'}`).join('\n') : '';
+    return say(env, g4l.trim() + gll + '\n' + `유저봇 호출(10분마다): ${!env.GH_DISPATCH ? 'GH_DISPATCH 없음 — 꺼짐' : !rk ? '아직 기록 없음' : rk.ok ? `정상 (${kst(rk.t)} 확인)` : `실패 ${rk.why} (${kst(rk.t)})`}\n1분 감시 마지막 기록: ${kst(cr.t)}${cr.ok ? ` (정상 ${kst(cr.ok)})` : ''}${cr.err ? `\n감시 오류 (${kst(cr.errT)}): ${cr.err.slice(0, 300)}` : ''}\n마지막 1H 점검: ${kst(st.lastBar && st.lastBar + 3600)} 봉 마감분 (처리 ${kst(st.done)})${late ? '\n⚠ 2시간 넘게 점검이 없어요 — 1분마다 감시(Cron)가 꺼졌거나 매번 오류로 멈추는 중' : ' ✅'}\n마지막 오류: ${st.err || '없음'}\n아침 알림: 매일 ${cfg.hb ?? 8}시`);
   }
   if (/^\/(아침|hb)$/.test(cmd[0]) && cmd[1] !== undefined && +cmd[1] >= 0 && +cmd[1] <= 23) { cfg.hb = +cmd[1]; await putJ(env, 'cfg', cfg); return say(env, `아침 생존 알림: 매일 ${cfg.hb}시 (한국 시간)`); }
   if (/^\/(시험|test)$/.test(cmd[0]) && ['반', '½', '0.5', '1'].includes(cmd[1])) { cfg.testR = cmd[1] === '1' ? 1 : 0.5; await putJ(env, 'cfg', cfg); return say(env, `시험 신호(CPR 근사) 크기: ${cfg.testR < 1 ? '½R' : '1R'}`); }
@@ -652,7 +654,11 @@ function note429(r, path) {
   try {
     const h = k => r.headers.get(k) || '';
     const v = { t: Date.now() / 1000, path: String(path).split('?')[0].slice(0, 60), remain: h('x-gate-ratelimit-requests-remain'), limit: h('x-gate-ratelimit-limit'), reset: h('x-gate-ratelimit-reset-timestamp'), retry: h('retry-after') };
-    if (CUR_ENV && CUR_ENV.DR) CUR_ENV.DR.put('g429', JSON.stringify(v)).catch(() => {});
+    if (CUR_ENV && CUR_ENV.DR) {
+      CUR_ENV.DR.put('g429', JSON.stringify(v)).catch(() => {});
+      const D = CUR_ENV.DR;   // 12/19 ⓒ: 마지막 20건 — 몇 분에 몰리는지 보려고
+      D.get('g429log').then(x => { let L = []; try { L = JSON.parse(x || '[]'); } catch (e) {} L.push({ t: v.t, path: v.path, remain: v.remain, limit: v.limit }); return D.put('g429log', JSON.stringify(L.slice(-20))); }).catch(() => {});
+    }
   } catch (e) {}
 }
 // F5 (12/18): 같은 봉·계약 정보는 30초 동안 다시 안 부름 (같은 분의 매분 감시와 명령이 나눠 씀). 같은 워커 인스턴스 안에서만 기억 — 없으면 그냥 다시 부름
@@ -1339,7 +1345,7 @@ async function tick(env) {
   }
   // 1H 마감 확인 (새 1시간봉이 마감됐을 때 한 번)
   const hourStart = Math.floor(now / 3600) * 3600, closedBar = hourStart - 3600;
-  if (closedBar > st.lastBar && now - hourStart >= 20) {
+  if (closedBar > st.lastBar && now - hourStart >= 60) {   // 12/19 ⓐ: 정각 그 분(:00)엔 Gate에 요청이 몰려 429 → 다음 분(:01) 감시에서 확인
    st.err = null;
    try {
     try { mk = mk || await market(cfg.c); }
