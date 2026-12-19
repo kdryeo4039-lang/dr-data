@@ -57,6 +57,9 @@ def build_request(text, images):
             'messages': [{'role': 'user', 'content': content}]}
 
 
+LAST_ERR = ''
+
+
 def call(key, req, timeout=60):
     """(True, 답 dict) 또는 (False, '오류 종류') — 오류 문자열에 본문을 넣지 않음."""
     data = json.dumps(req).encode()
@@ -66,6 +69,11 @@ def call(key, req, timeout=60):
         with urllib.request.urlopen(rq, timeout=timeout) as r:
             return True, json.load(r)
     except urllib.error.HTTPError as e:
+        global LAST_ERR
+        try:
+            LAST_ERR = (json.loads(e.read().decode()).get('error') or {}).get('message', '')[:300]   # 찍지 않음 — 비공개 시험(a6)만 파일로 남김
+        except Exception:
+            LAST_ERR = ''
         return False, f'HTTP {e.code}'
     except Exception as e:
         return False, type(e).__name__
