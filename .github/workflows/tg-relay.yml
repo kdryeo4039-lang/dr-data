@@ -51,6 +51,8 @@ jobs:
           # 12/18 동령 승인: A안 그림자 모드 — 강사 글을 Claude로 읽어 비공개 dr-lab posts/ai/에만 남김, 봇에는 안 넘김. 로그엔 키 있음/길이·개수만
           CLAUDE_READ: 'on'
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          RELAY_KEY: ${{ secrets.RELAY_KEY }}
         run: python collect/tg/relay.py
       - uses: actions/cache/save@v4
         if: always() && steps.chk.outputs.ok == '1'

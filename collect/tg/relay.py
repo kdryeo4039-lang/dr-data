@@ -128,6 +128,19 @@ async def ai_shadow(client, src, rows, st, key):
     돌려주는 값: (읽은 글 수, 자리 수, 실패 [(글번호, 이유 종류)]) — 글 내용은 돌려주지 않음."""
     pend = st.setdefault('ai_retry', {})
     todo = {r['id']: r for r in rows}
+    # 12/19 (동령 승인): Claude가 읽은 자리만 봇에 넘김 — 워커 /claude (WORKER_URL + RELAY_KEY). 둘 다 없으면 그림자 모드 그대로
+    wurl, rkey = E('WORKER_URL'), E('RELAY_KEY')
+    bq = st.setdefault('bot_retry', [])   # 못 보낸 글 [ym, 글번호] — 다음 실행에 dr-lab posts/ai/의 결과로 다시 (글 내용은 상태 파일에 안 남김)
+    if wurl and rkey:
+        left = []
+        for ym, pid in bq[:20]:
+            code, cur = lab_req('GET', f'posts/ai/{ym}/{pid}.json')
+            if code == 200:
+                j = json.loads(base64.b64decode(cur['content']).decode())
+                if claude_read.send_bot(wurl, rkey, claude_read.bot_payload(pid, j.get('kst', ''), j)):
+                    continue
+            left.append([ym, pid])
+        bq[:] = left
     for sid in list(pend.get(str(src), [])):   # 지난번 실패 → 1번만 더
         if sid in todo:
             continue
@@ -168,12 +181,16 @@ async def ai_shadow(client, src, rows, st, key):
             nz += len(res['zones'])
             lab_put_text(f'posts/ai/{ym}/{pid}.json', json.dumps({'post': pid, 'src': src, 'kst': head['kst'], 'ids': [r['id'] for r in g], **res}, ensure_ascii=False, indent=1), f'posts/ai: {pid}')
             lab_put_text(f'posts/ai/{ym}/{pid}.md', claude_read.side_by_side(row, res, True), f'posts/ai: {pid} 대조표')
+            if wurl and rkey and not claude_read.send_bot(wurl, rkey, claude_read.bot_payload(pid, head['kst'], res)):
+                bq.append([ym, pid])
         else:
             fails.append((pid, res))
             if not head.get('retry'):
                 again.append(pid)
             else:
                 lab_put_text(f'posts/ai/{ym}/{pid}.md', claude_read.side_by_side(row, {}, False, res), f'posts/ai: {pid} 실패')
+                if wurl and rkey:   # 두 번째 실패 → 봇에 '읽기 실패' 한 줄만 (봇 안 AI로 대신 안 읽음)
+                    claude_read.send_bot(wurl, rkey, claude_read.bot_payload(pid, head['kst'], None, res))
     pend[str(src)] = again
     return n, nz, fails
 
@@ -272,7 +289,7 @@ async def main():
             except Exception as e:
                 chk = f' · 확인 못 함 ({type(e).__name__})'
         shape = f" · 형식 {kind} · 줄바꿈 {akey.count(chr(10))}개 · 공백 {akey.count(' ')}개{chk}" if akey else ''
-        print(f"Claude 키: {'있음 (길이 ' + str(len(akey)) + ')' if akey else '없음 — 읽기 건너뜀'}{shape} · 그림자 모드 (봇에는 안 넘김)")
+        print(f"Claude 키: {'있음 (길이 ' + str(len(akey)) + ')' if akey else '없음 — 읽기 건너뜀'}{shape} · {'봇에 넘김 (WORKER_URL·RELAY_KEY 있음)' if E('WORKER_URL') and E('RELAY_KEY') else '그림자 모드 (봇에는 안 넘김)'}")
     ai_n, ai_z, ai_fail = 0, 0, []
     for src in srcs:
         k = str(src)
@@ -338,7 +355,7 @@ async def main():
             except Exception as e:   # 어떤 오류도 글 내용을 로그에 내지 않음
                 ai_fail.append((0, type(e).__name__))
     if ai_fail:   # 동령 1:1 봇 대화로만 (글 번호·이유 종류)
-        notify('⚠ Claude 글 읽기 실패 (그림자 모드 — 봇 자리에는 영향 없음): ' + ', '.join(f'#{i} {w}' for i, w in ai_fail[:10]) + ' — 다음 실행에서 1번 더 시도')
+        notify('⚠ Claude 글 읽기 실패' + (' (봇에는 두 번째 실패 때 \'읽기 실패\' 한 줄만 감)' if E('WORKER_URL') and E('RELAY_KEY') else ' (그림자 모드 — 봇 자리에는 영향 없음)') + ': ' + ', '.join(f'#{i} {w}' for i, w in ai_fail[:10]) + ' — 다음 실행에서 1번 더 시도')
     if fail and not st.get('fail'):   # 처음 실패했을 때만 알림 (10분마다 쏟아지지 않게)
         notify('⚠ 종합분석 자동 전달: dr-lab posts/ 저장 실패 (DRLAB_TOKEN 권한·만료 확인). 다음 실행에 다시 시도해요.')
     st['fail'] = fail
@@ -351,6 +368,7 @@ async def main():
           + ('' if keep else ' — DRLAB_TOKEN 없음, 저장 안 함') + (' · 저장 실패' if fail else ''))
     if akey:
         print(f'Claude 읽기 {ai_n}개 · 자리 {ai_z}개 · 실패 {len(ai_fail)}개')
+        print(f"Claude→봇: {'켜짐' if E('WORKER_URL') and E('RELAY_KEY') else '꺼짐 (그림자 모드)'} · 못 보낸 글 {len(st.get('bot_retry', []))}개")
 
 
 asyncio.run(main())

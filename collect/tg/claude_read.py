@@ -1,6 +1,6 @@
 """A안 (동령 12/18 승인): 강사 글을 Claude API(Sonnet 5.5)로 읽어 '지금 유효한 자리 / 방향 / 손절 기준 / 근거 원문 문장 / 자리가 아닌 문장'을 받음.
 
-지금 단계 = 그림자 모드: 결과를 비공개 dr-lab에만 남기고 봇에는 넘기지 않음 (⑥ 시험·총괄 대조가 끝난 뒤 연결).
+결과는 비공개 dr-lab posts/ai/에 남김. 12/19부터 WORKER_URL+RELAY_KEY가 있으면 유저봇이 자리·관찰 자리·근거 줄만 봇(워커 /claude)에 넘김 — 봇은 전부 [대기]로만 등록, 승인은 동령 손.
 - 켜는 법: 환경 변수 CLAUDE_READ=on + ANTHROPIC_API_KEY (GitHub Secrets). 둘 중 하나라도 없으면 아무것도 안 함.
 - 보안: 공개 저장소(dr-data)의 Actions 로그는 누구나 봄 → 이 모듈은 print를 하지 않음. 오류는 '종류·상태 코드'만 돌려줌(본문 X).
   원문·답은 호출한 쪽이 비공개 dr-lab에만 씀. 시험(t/test_claude_read.py)이 로그에 원문·답이 한 글자라도 새면 실패로 잡음.
@@ -17,6 +17,7 @@ SYSTEM = """너는 코인 선물 강사의 멤버방 글에서 '지금 유효한
 {
  "direction": {"side": "롱|숏|없음", "quote": "방향을 말한 원문 문장 그대로 또는 빈 문자열"},
  "zones": [{"side": "롱|숏", "lo": 숫자, "hi": 숫자, "inv": 숫자 또는 null, "quote": "근거 원문 문장을 글자 그대로", "source": "text|image"}],
+ "watch": [{"side": "롱|숏", "lo": 숫자, "hi": 숫자, "quote": "근거 원문 문장을 글자 그대로", "source": "text|image", "why": "패턴|날봉|큰그림|기타"}],
  "not_zones": [{"quote": "원문 문장 그대로", "why": "지난일|가정|조건|목표가|현재가|설명|기타"}]
 }
 규칙:
@@ -28,7 +29,8 @@ SYSTEM = """너는 코인 선물 강사의 멤버방 글에서 '지금 유효한
 4. inv는 글에 손절 기준·무효화선이 그 자리에 대해 명시된 경우만 숫자, 아니면 null.
 5. quote는 원문을 한 글자도 바꾸지 말고 그 문장(한 줄) 그대로 옮긴다. 원문에 없는 문장을 만들지 않는다.
 6. 사진에서만 읽을 수 있는 가격은 source "image", quote에는 사진을 가리키는 원문 문장(없으면 빈 문자열).
-7. 자리가 없으면 zones는 빈 배열."""
+7. 자리가 없으면 zones는 빈 배열.
+10. watch(관찰 자리) = 지금 바로 들어갈 자리는 아니지만, 강사가 방향과 가격을 붙여 앞으로 매매를 준비한 곳. 예: 패턴(플래그·페넌트 등)의 상단·하단이 만들어질 것으로 본 가격, 날봉·주봉 주요 지지·저항으로 짚은 가격, "그 부근 반응을 보고 숏/롱" 같은 큰 그림의 매매 준비 가격. 지난 일·다른 종목·방향 없이 도달만 예상한 목표가는 watch가 아니라 not_zones. 같은 가격을 zones와 watch에 둘 다 넣지 않는다 — 지금 진입을 노리면 zones."""
 
 
 def squash(x):
@@ -41,6 +43,9 @@ TOOL = {'name': 'report', 'description': '강사 글에서 읽은 자리 보고'
     'zones': {'type': 'array', 'items': {'type': 'object', 'required': ['side', 'lo', 'hi', 'quote', 'source'], 'properties': {
         'side': {'type': 'string', 'enum': ['롱', '숏']}, 'lo': {'type': 'number'}, 'hi': {'type': 'number'}, 'inv': {'type': ['number', 'null']},
         'quote': {'type': 'string'}, 'source': {'type': 'string', 'enum': ['text', 'image']}}}},
+    'watch': {'type': 'array', 'items': {'type': 'object', 'required': ['side', 'lo', 'hi', 'quote', 'source'], 'properties': {
+        'side': {'type': 'string', 'enum': ['롱', '숏']}, 'lo': {'type': 'number'}, 'hi': {'type': 'number'},
+        'quote': {'type': 'string'}, 'source': {'type': 'string', 'enum': ['text', 'image']}, 'why': {'type': 'string'}}}},
     'not_zones': {'type': 'array', 'items': {'type': 'object', 'required': ['quote', 'why'], 'properties': {'quote': {'type': 'string'}, 'why': {'type': 'string'}}}}}}}
 
 
@@ -95,7 +100,7 @@ def parse(resp):
 def validate(j, text):
     """원문과 대조해 자리를 거름. 돌려주는 값: {'zones': [...], 'dropped': [...], 'not_zones': [...], 'direction': {...}}"""
     body = squash(text)
-    out = {'zones': [], 'dropped': [], 'not_zones': [], 'direction': {}}
+    out = {'zones': [], 'watch': [], 'dropped': [], 'not_zones': [], 'direction': {}}
     if not isinstance(j, dict):
         return None
     d = j.get('direction') or {}
@@ -104,7 +109,9 @@ def validate(j, text):
     for n in j.get('not_zones') or []:
         if isinstance(n, dict) and n.get('quote'):
             out['not_zones'].append({'quote': str(n['quote'])[:300], 'why': str(n.get('why') or '기타')[:10]})
-    for z in j.get('zones') or []:
+    for kind, z in [('zones', z) for z in j.get('zones') or []] + [('watch', z) for z in j.get('watch') or []]:
+        if not isinstance(z, dict):
+            continue
         try:
             side, lo, hi = z.get('side'), float(z.get('lo')), float(z.get('hi'))
         except Exception:
@@ -117,15 +124,40 @@ def validate(j, text):
         except Exception:
             inv = None
         q, src = str(z.get('quote') or ''), z.get('source') if z.get('source') in ('text', 'image') else 'text'
-        rec = {'side': side, 'lo': lo, 'hi': hi, 'inv': inv, 'quote': q[:300], 'source': src}
+        rec = {'side': side, 'lo': lo, 'hi': hi, 'inv': inv if kind == 'zones' else None, 'quote': q[:300], 'source': src}
+        if kind == 'watch':
+            rec['watch'] = True; rec['why'] = str(z.get('why') or '')[:10]
         if side not in ('롱', '숏') or not (lo > 0) or hi / lo > 1.2:
             out['dropped'].append({**rec, 'why': '방향·가격 이상'}); continue
         if src == 'text' and (len(squash(q)) < 4 or squash(q) not in body):
             out['dropped'].append({**rec, 'why': '근거 문장이 원문에 그대로 없음'}); continue
         if src == 'image':
             rec['flag'] = '사진에서 읽음 ⚠'
-        out['zones'].append(rec)
+        out[kind].append(rec)
     return out
+
+
+def bot_payload(pid, kst, res=None, fail=''):
+    """봇(워커 /claude)에 보낼 것: 자리·관찰 자리·근거 원문 줄·자리 아님 문장(15개, 앞 60자). 글 전체는 안 보냄."""
+    if res is None:
+        return {'post': pid, 'kst': kst, 'fail': fail[:40]}
+    z = lambda r: {k: r.get(k) for k in ('side', 'lo', 'hi', 'inv', 'quote', 'source', 'why')}
+    return {'post': pid, 'kst': kst, 'model': res.get('model', MODEL), 'direction': res.get('direction') or {},
+            'zones': [z(r) for r in res.get('zones', [])], 'watch': [z(r) for r in res.get('watch', [])],
+            'not_zones': [{'why': n.get('why', ''), 'quote': n.get('quote', '')[:60]} for n in res.get('not_zones', [])[:15]]}
+
+
+def send_bot(url, key, payload, timeout=20):
+    """워커 /claude 로 보냄. True/False만 (본문·오류 내용 안 돌려줌)."""
+    if not (url and key):
+        return False
+    rq = urllib.request.Request(url.rstrip('/') + '/claude', data=json.dumps(payload, ensure_ascii=False).encode(), method='POST',
+                                headers={'content-type': 'application/json', 'X-Relay-Key': key})
+    try:
+        with urllib.request.urlopen(rq, timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
 
 
 def read_post(key, text, images):
@@ -165,6 +197,9 @@ def side_by_side(row, res, ok, why=''):
             L.append(f"| {z['side']} {z['lo']:,.0f}~{z['hi']:,.0f} | {inv} | 「{z['quote']}」 | {z.get('flag', '')} |")
         if not res['zones']:
             L.append('| 자리 없음 | | | |')
+        if res.get('watch'):
+            L += ['', '관찰 자리 (지금 들어갈 자리 아님 · 봇에 [대기·관찰] · 자동 승인 대상 아님):', '| 관찰 | 종류 | 근거 원문 | 표시 |', '|---|---|---|---|']
+            L += [f"| {w['side']} {w['lo']:,.0f}~{w['hi']:,.0f} | {w.get('why', '')} | 「{w['quote']}」 | {w.get('flag', '')} |" for w in res['watch']]
         if res['dropped']:
             L += ['', '코드가 버린 것 (원문 대조 실패 등):'] + [f"- {x.get('side', '')} {x.get('lo', '')}~{x.get('hi', '')} 「{x.get('quote', x.get('z', ''))}」 — {x['why']}" for x in res['dropped']]
         if res['not_zones']:
