@@ -106,11 +106,19 @@ async function onButton(env, q) {
   if (!env.TG_CHAT || chat !== String(env.TG_CHAT)) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: '등록된 채팅이 아니에요' });
   const tm = /^(pl|tr):(\w+):(\w+)$/.exec(q.data || '');
   if (tm) return onTrade(env, q, tm[2], tm[3]);
-  const am = /^ap:(\d+):(c|l)$/.exec(q.data || '');
-  if (am) {   // 12/17 승인 버튼
+  const wm = /^(wap|wno):(\d+)$/.exec(q.data || '');
+  if (wm) {   // 12/19 (동령 22:48): 관찰 자리 → 진입 자리 승인은 한 번 더 확인
+    const Z = await getJ(env, 'zones', []), z = Z.find(x => x.id === +wm[2]);
+    await tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: !z ? `#${wm[2]}는 이제 없어요` : wm[1] === 'wno' ? '취소했어요' : '한 번 더 확인해 주세요' });
+    if (!z) return;
+    if (wm[1] === 'wno') return say(env, `#${z.id} 관찰 자리 그대로 둬요 (승인 안 함).`);
+    return watchAsk(env, z);
+  }
+  const am = /^ap:(\d+):(c|l)(:w)?$/.exec(q.data || '');
+  if (am) {   // 12/17 승인 버튼 (:w = 관찰 자리 확인 버튼)
     const Z = await getJ(env, 'zones', []), z = Z.find(x => x.id === +am[1]);
     if (!z) return tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: `#${am[1]}는 이제 없어요` });
-    const msg = await approve(env, Z, z, am[2] === 'l' ? 'limit' : 'close');
+    const msg = await approve(env, Z, z, am[2] === 'l' ? 'limit' : 'close', { watchOk: !!am[3] });
     await tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text: msg.includes('✅ 승인') ? `#${z.id} 승인` : '승인 안 됨' });
     return say(env, msg);
   }
@@ -253,7 +261,10 @@ async function onMessage(env, m) {
   }
   if (/^\/(자동|auto|정지|청산)$/.test(cmd[0])) return autoCmd(env, cfg, cmd);
   const Z = await getJ(env, 'zones', []);
-  if (/^\/(자리|list)$/.test(cmd[0])) return say(env, Z.length ? Z.map(zLine).join('\n') : '등록된 자리가 없어요.');
+  if (/^\/(자리|list)$/.test(cmd[0])) {
+    const wk = Z.filter(z => z.watch).slice(0, 20).map(z => [{ text: `👀 #${z.id} ${z.sd} ${fmt(z.lo)} 관찰 → 승인`, callback_data: `wap:${z.id}` }]);   // 12/19: 관찰 자리 손 승인 버튼
+    return say(env, Z.length ? Z.map(zLine).join('\n') : '등록된 자리가 없어요.', null, wk.length ? { inline_keyboard: wk } : null);
+  }
   if (/^\/(삭제|del)$/.test(cmd[0])) {
     const ids = cmd.slice(1).map(Number); const left = cmd[1] === '전부' ? [] : Z.filter(z => !ids.includes(z.id));
     await putJ(env, 'zones', left);
@@ -264,8 +275,8 @@ async function onMessage(env, m) {
     const ids = cmd.slice(1).filter(x => +x > 0).map(Number), how = cmd.includes('지정가') ? 'limit' : 'close';
     if (!ids.length) return say(env, `형식: /승인 3 5 (1H 마감 시장가) · /승인 3 지정가 (자리 끝 지정가, 무효화선 있어야 함)\n대기 자리: ${Z.filter(z => apOf(z) === 'wait').map(z => '#' + z.id).join(' ') || '없음'}`);
     const out = [];
-    for (const i of ids) { const z = Z.find(x => x.id === i); out.push(z ? await approve(env, Z, z, how) : `#${i}는 없어요.`); }
-    return say(env, out.join('\n\n'));
+    for (const i of ids) { const z = Z.find(x => x.id === i); if (z && z.watch) { await watchAsk(env, z); continue; } out.push(z ? await approve(env, Z, z, how) : `#${i}는 없어요.`); }
+    return out.length ? say(env, out.join('\n\n')) : null;
   }
   if (/^\/(대기|wait)$/.test(cmd[0])) {   // /대기 3 — 승인 취소 (자동 대상에서 뺌)
     const ids = cmd.slice(1).filter(x => +x > 0).map(Number), hit = Z.filter(z => ids.includes(z.id) && !z.own);
@@ -442,7 +453,7 @@ async function register(env, cfg, found, src, note = [], nzLines = []) {
   let mk;
   try { mk = await market(cfg.c); }
   catch (e) {   // F7 (12/18): 자리는 이미 저장됨 — 주문서만 못 만듦
-    const kb0 = added.flatMap(z => apOf(z) === 'wait' && !z.watch ? apKb(z) : [[{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]]);
+    const kb0 = added.flatMap(z => apOf(z) === 'wait' ? apKb(z) : [[{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]]);
     return say(env, [`[자리 등록] ${src} · ${added.length}개 새로 저장됨 (전체 ${Z.length}개) — 시세가 막혀 주문서는 못 만들었어요 (${String(e.message).slice(0, 60)})`, ...added.map(zLine), '번호를 확인하고 이어서 명령을 보내도 돼요. 주문서는 /자리 → 다음 근처 알림에서 나와요.'].join('\n'), null, kb0.length ? { inline_keyboard: kb0 } : null);
   }
   const lines = [`[${src === '내 자리' ? '내 자리' : '강사 자리'} 등록] ${src} · ${added.length}개 새로 등록 (전체 ${Z.length}개)`, `현재가 ${fmt(mk.last)} · 날봉 ${mk.core.name} → ${mk.allow.join('·') || '쉼'}`, ...note, ''];
@@ -451,7 +462,7 @@ async function register(env, cfg, found, src, note = [], nzLines = []) {
   if (nzLines.length) lines.push('자리 아님으로 본 문장:', ...nzLines, '');
   lines.push(added.length ? '강사 말과 다르게 읽은 자리(경고·지난 결과·목표가 등)는 아래 ❌ 버튼으로 지우세요. 빠진 자리는 /추가 숏 64500 65500' : '새로 등록된 자리는 없어요 (이미 있는 자리는 유효 시간만 늘렸어요).');
   if (added.some(z => apOf(z) === 'wait')) lines.push('⏸ 강사 글에서 읽은 자리는 [대기]예요 — 승인한 자리만 자동 주문 대상. ✅ 승인·마감 = 1H 마감 시장가 · 승인·지정가 = 자리 끝 지정가(무효화선 있을 때만) · ⚠ = 봇이 근거 확인 표시한 자리.');
-  const kb = added.flatMap(z => apOf(z) === 'wait' && !z.watch ? apKb(z) : [[{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]]);
+  const kb = added.flatMap(z => apOf(z) === 'wait' ? apKb(z) : [[{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]]);
   return say(env, lines.join('\n'), null, kb.length ? { inline_keyboard: kb } : null);
 }
 const zTag = z => z.own ? '[내]' : '[강사]';
@@ -462,19 +473,28 @@ const apOf = z => z.own ? 'own' : z.ap || ((z.txt === '직접 추가' || (z.ln &
 const howOf = z => z.how === 'limit' ? 'limit' : 'close';
 const autoZ = (cfg, z) => cfg.auto === 'on' && !z.own && !z.watch && apOf(z) === 'ok';          // 자동 주문 대상인가
 const edgeOf = z => z.sd === '롱' ? z.hi : z.lo;                                    // 자리 끝 (먼저 닿는 쪽)
-const apTag = z => z.own ? '' : z.watch ? ' [대기·관찰]' : apOf(z) === 'ok' ? ` [승인·${howOf(z) === 'limit' ? '지정가' : '마감'}]` : ` [대기${isFlag(z) ? ' ⚠' : ''}]`;
+const apTag = z => z.own ? '' : z.watch ? ' [대기·관찰]' : apOf(z) === 'ok' ? ` [승인·${howOf(z) === 'limit' ? '지정가' : '마감'}${z.fromWatch ? '·관찰에서' : ''}]` : ` [대기${isFlag(z) ? ' ⚠' : ''}]`;
 const zLine = z => `${zTag(z)} #${z.id} ${z.sd} ${z.ln ? `${z.ln} SAFE 녹색선 ${fmt((z.lo + z.hi) / 2)} (매시 따라감)` : fmt(z.lo) + (z.hi !== z.lo ? '~' + fmt(z.hi) : '')}${z.st === 'new' ? '' : ' (' + z.st + ')'}${apTag(z)} — ${z.txt}`;
 const apKb = z => {   // 대기 자리 버튼: 승인(마감) · 승인(지정가, 무효화선 있을 때만) · 지우기
+  if (z.watch) return [[{ text: `👀 #${z.id} 관찰 → 승인`, callback_data: `wap:${z.id}` }], [{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]];   // 12/19: 관찰 자리도 손 승인(한 번 더 확인)
   const w = isFlag(z) ? '⚠' : '✅', row = [{ text: `${w} #${z.id} 승인·마감`, callback_data: `ap:${z.id}:c` }];
   if (z.inv) row.push({ text: `${w} #${z.id} 승인·지정가`, callback_data: `ap:${z.id}:l` });
   return [row, [{ text: `❌ #${z.id} ${z.sd} ${fmt(z.lo)} 지우기`, callback_data: `del:${z.id}` }]];
 };
-async function approve(env, Z, z, how) {   // /승인 · 버튼 공통
+async function watchAsk(env, z) {   // 관찰 자리 → 진입 자리: 확인 한 번 더
+  const row = [{ text: `✅ 진입 자리로 승인·마감`, callback_data: `ap:${z.id}:c:w` }];
+  if (z.inv) row.push({ text: `✅ 진입 자리로 승인·지정가`, callback_data: `ap:${z.id}:l:w` });
+  return say(env, [`⚠ 관찰 자리를 진입 자리로 승인합니다`, zLine(z), z.src ? `📄 근거 원문: 「${z.src}」` : '', `강사가 '지금 들어갈 자리'로 쓴 게 아니라 '준비한 곳'으로 읽은 자리예요. 승인하면 자동 주문 대상이 돼요(자동 승인 대상은 아님). 맞으면 아래 버튼을 한 번 더 눌러 주세요.`].filter(Boolean).join('\n'),
+    null, { inline_keyboard: [row, [{ text: '취소 — 관찰로 둠', callback_data: `wno:${z.id}` }]] });
+}
+async function approve(env, Z, z, how, opt = {}) {   // /승인 · 버튼 공통
   if (z.own) return `#${z.id}는 내 자리라 자동 대상이 아니에요.`;
-  if (z.watch) return `#${z.id}는 관찰 자리라 승인 못 해요 (자동 주문 대상 아님). 들어갈 자리면 /추가 로 따로 넣어 주세요.`;   // 12/19: 관찰 자리는 영원히 자동 대상 아님
+  if (z.watch && !opt.watchOk) return `#${z.id}는 관찰 자리예요 — [👀 관찰 → 승인] 버튼(또는 /승인 ${z.id})으로 한 번 더 확인해 주세요.`;
+  if (z.watch && how === 'limit' && !z.inv) return `#${z.id}는 무효화선이 없어서 지정가로 승인 못 해요. 먼저 /무효 ${z.id} 가격`;
   if (how === 'limit' && !z.inv) return `#${z.id}는 무효화선이 없어서 지정가로 승인 못 해요. 먼저 /무효 ${z.id} 가격 → 다시 /승인 ${z.id} 지정가`;
   if (how === 'limit' && (await cfgOf(env)).stopFirst === 'no') return `지정가 방식은 막혀 있어요 — 거래소가 포지션 없을 때 손절 조건부를 거절했어요(/자동 연습 ⑧). 마감 방식으로: /승인 ${z.id}`;   // F3
   const was = apOf(z) === 'ok' ? howOf(z) : null;
+  if (z.watch) { z.watch = false; z.fromWatch = true; z.noAuto = true; }   // 12/19: 관찰에서 손 승인 — 자동 승인(30개 '맞음') 대상에서는 영원히 뺌(noAuto)
   z.ap = 'ok'; z.how = how; z.lpT = 0; z.exp = Math.max(z.exp, (z.t || Date.now() / 1000) + (await cfgOf(env)).life * 3600); await putJ(env, 'zones', Z);
   if (was === 'limit' && how !== 'limit') await limitCancel(env, z.id, '방식을 마감으로 바꿈');
   return `${zLine(z)}\n✅ 승인 — 자동 주문 대상 (${how === 'limit' ? `지정가: 자리 끝 ${fmt(edgeOf(z))} · 하드 손절 = 무효화선 ${fmt(z.inv)}의 1% 바깥` : '1H 마감 확인 뒤 시장가'})${isFlag(z) ? '\n⚠ 봇이 근거 확인 표시를 한 자리예요 — 강사 원문을 다시 확인하세요.' : ''}`;
@@ -1313,7 +1333,7 @@ async function tick(env) {
     const edge = z.sd === '롱' ? z.hi : z.lo, dist = Math.abs(last - edge) / last * 100;
     const inside = last >= z.lo && last <= z.hi;
     if (!z.near && z.watch && (dist <= cfg.near || inside)) {   // 12/19: 관찰 자리는 짧은 알림만 (주문서·버튼 없음)
-      await push(env, `👀 관찰 자리 #${z.id} 근처 (${dist.toFixed(2)}%)`, `${zLine(z)}\n현재가 ${fmt(last)} — 지금 들어갈 자리 아님 (강사가 매매를 준비한 곳)`, 3);
+      await push(env, `👀 관찰 자리 #${z.id} 근처 (${dist.toFixed(2)}%)`, `${zLine(z)}\n현재가 ${fmt(last)} — 자동 주문 안 나감 (강사가 매매를 준비한 곳). 들어갈 자리면 아래 [관찰 → 승인]`, 3, { inline_keyboard: apKb(z) });
       z.near = true; dirty = true; continue;
     }
     if (!z.near && (dist <= cfg.near || inside)) {
