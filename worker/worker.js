@@ -85,6 +85,20 @@ async function say(env, text, chat, markup) {
   const id = chat || env.TG_CHAT;
   if (id) await tg(env, 'sendMessage', { chat_id: id, text: text.slice(0, 4000), disable_web_page_preview: true, ...(markup ? { reply_markup: markup } : {}) });
 }
+/* 12/19 (동령): [대기] 자리 알림 — 맨 위 '자동 주문 안 나감', [승인] 버튼, 손 일지 버튼은 맨 아래 따로, 주문서는 접어서(텔레그램 펼치는 인용) */
+const escH = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+async function waitAlert(env, z, sh, title, line2, kind, how, pri = 4) {
+  const plan = sh.pass ? '' : `손절 ${fmt(sh.SL)} · 1차 ${fmt(sh.tp1)} · 2차 ${fmt(sh.tp2)} · 1R ${sh.R1.toFixed(2)} USD`;
+  const top = [`⏸ 자동 주문 안 나감 — 승인하려면 아래 [승인] 버튼`, `🔔 ${title}`, zLine(z), z.src ? `📄 근거: 「${String(z.src).slice(0, 120)}」` : '', line2, plan].filter(Boolean);
+  const pk = sh.pass ? null : await planButtons(env, z, sh, kind, how);
+  const kb = { inline_keyboard: [...apKb(z), ...(pk ? pk.inline_keyboard : [])] };
+  const html = `<b>${escH(top[0])}</b>\n${top.slice(1).map(escH).join('\n')}\n<blockquote expandable>${escH(String(sh.text).slice(0, 2500))}</blockquote>`;
+  const id = env.TG_CHAT; let r = null;
+  if (id) r = await tg(env, 'sendMessage', { chat_id: id, text: html, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: kb });
+  if (id && !(r && r.ok)) await say(env, top.join('\n') + '\n\n' + sh.text, null, kb);   // HTML이 거절되면 글자 그대로
+  if (env.NTFY_TOPIC) await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ topic: env.NTFY_TOPIC, title, message: top.slice(2).join('\n').slice(0, 1500), priority: pri }) }).catch(() => {});
+}
+const isWaitZ = z => !z.own && !z.watch && apOf(z) === 'wait';
 // [❌ #3 삭제] 버튼: 잘못 읽은 자리를 바로 지움
 async function onButton(env, q) {
   const chat = String(q.message && q.message.chat && q.message.chat.id);
@@ -806,7 +820,7 @@ async function planButtons(env, z, sh, kind, how) {
   const P = await getJ(env, 'plans', []), pid = Date.now().toString(36).slice(-6);
   P.push({ pid, zid: z.id, kind, how, sd: z.sd, E: sh.E, SL: sh.SL, CL: sh.CL, tp1: sh.tp1, tp2: sh.tp2, R1: sh.R1, mult: sh.mult, r1: sh.r1, r2: sh.r2, clG: sh.clG, txt: z.txt, t: Date.now() / 1000 });
   await putJ(env, 'plans', P.slice(-40));
-  return { inline_keyboard: [[{ text: '✅ 진입함', callback_data: `pl:in:${pid}` }, { text: '➖ 안 들어감', callback_data: `pl:no:${pid}` }]] };
+  return { inline_keyboard: [[{ text: '✋ 손으로 들어갔음 (일지에 적기)', callback_data: `pl:in:${pid}` }]] };   // 12/19: 자동 주문 허락 버튼으로 읽혀서 이름 바꿈 · '안 들어감'은 없앰(안 누르면 안 들어간 것)
 }
 const trKb = t => t.st === 'open' ? { inline_keyboard: [[{ text: `🎯 1차 익절 (${t.r1.toFixed(1)}R)`, callback_data: `tr:tp1:${t.id}` }], [{ text: '🛑 하드 손절 (−1R)', callback_data: `tr:sl:${t.id}` }, { text: `✂ 직접 정리 (약 ${t.clG.toFixed(1)}R)`, callback_data: `tr:cl:${t.id}` }]] }
   : t.st === 'tp1' ? { inline_keyboard: [[{ text: `🏁 2차 익절 (합계 ${(t.r1 / 2 + t.r2 / 2).toFixed(1)}R)`, callback_data: `tr:tp2:${t.id}` }, { text: `⚖ 본절 (합계 ${(t.r1 / 2).toFixed(1)}R)`, callback_data: `tr:be:${t.id}` }]] } : null;
@@ -1300,9 +1314,10 @@ async function tick(env) {
       if (!mk) { try { mk = await market(cfg.c); } catch (e) { break; } }   // F4: 시세가 막히면 근처 알림은 다음 분으로 (z.near 안 바꿈)
       if (cfg.ctr === 'block' && !mk.allow.includes(z.sd)) { z.near = true; dirty = true; continue; }
       const sh = sheet(z, mk, cfg, Z, 'limit'), autoOn = autoZ(cfg, z);   // 12/17: 승인된 자리만 자동
+      if (isWaitZ(z)) { await waitAlert(env, z, sh, `${zTag(z)} ${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)${sh.pass ? ' — 패스' : ''}`, `현재가 ${fmt(last)}`, '강사', '지정가', sh.pass ? 3 : 4); if (sh.CL) z.cl = sh.CL; z.near = true; dirty = true; continue; }
       const kb = sh.pass || autoOn ? null : await planButtons(env, z, sh, z.own ? '내' : '강사', '지정가');
       const tail = autoOn ? (howOf(z) === 'limit' ? '\n\n🤖 자동매매 켜짐 · 지정가 방식 — 봇이 자리 끝 지정가를 걸어요 (따로 알림). 손으로 넣지 마세요.' : '\n\n🤖 자동매매 켜짐 — 손으로 넣지 마세요. 1H 마감으로 확인되면 봇이 주문을 넣어요.')
-        : `${cfg.auto === 'on' && apOf(z) === 'wait' ? `\n\n⏸ [대기] 자리라 자동 주문 안 해요 — 맞으면 /승인 ${z.id}` : ''}\n\n지정가를 걸었으면 체결된 뒤 [진입함]을 눌러 주세요 (일지에 자동 기록).`;
+        : `${cfg.auto === 'on' && apOf(z) === 'wait' ? `\n\n⏸ [대기] 자리라 자동 주문 안 해요 — 맞으면 /승인 ${z.id}` : ''}\n\n손으로 지정가를 걸었으면 체결된 뒤 [✋ 손으로 들어갔음]을 눌러 주세요 (일지에 기록 — 자동 주문 버튼 아님).`;
       await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 근처 (${dist.toFixed(2)}%)${sh.pass ? ' — 패스' : ''}`, `${zLine(z)}\n현재가 ${fmt(last)}\n\n${sh.text}${sh.pass ? '' : tail}`, sh.pass ? 3 : 4, kb);
       if (sh.CL) z.cl = sh.CL;
       z.near = true; dirty = true;
@@ -1371,6 +1386,7 @@ async function tick(env) {
           const why = autoOn ? '자동매매가 켜져 있어서 봇이 바로 주문을 넣어요. 손으로 따로 넣지 마세요.'
             : autoAny ? '🤖 지정가 방식 자리 — 1H 마감 시장가는 안 넣어요 (봇이 건 지정가로만 들어감).'
             : cfg.auto === 'on' && apOf(z) === 'wait' ? `⏸ [대기] 자리라 자동 주문 안 해요 — 맞으면 /승인 ${z.id}. 지정가가 이미 체결됐으면 이 알림은 무시하세요.` : '지정가가 이미 체결됐으면 이 알림은 무시하세요.';
+          if (isWaitZ(z)) { await waitAlert(env, z, sh, `${zTag(z)} ${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)`, `1H 종가 ${fmt(b.c)} · 꼬리는 자리에 닿고 몸통은 자리 안 · 날봉 ${mk.core.name}`, '강사', '1H 마감', 5); z.st = '진입 검토'; dirty = true; continue; }
           await push(env, `${zTag(z)} ${z.sd} 자리 #${z.id} 진입 검토 (1H 마감 확인)${autoOn ? ' — 🤖 자동 주문' : ''}`, `${zLine(z)}\n꼬리는 자리에 닿고 몸통은 자리 안에서 마감 (종가 ${fmt(b.c)})\n날봉 ${mk.core.name}\n${why}\n\n${sh.text}\n\n${autoAny ? '' : '체크: 근거 한 문장 · 뇌동 아님 · 손절 주문 먼저\n\n'}${draft(z, mk, sh, '1H 마감 확인')}`, 5, autoAny ? null : await planButtons(env, z, sh, z.own ? '내' : '강사', '1H 마감'));
           z.st = '진입 검토'; dirty = true;
           if (autoOn) { await putJ(env, 'zones', Z); await autoEnter(env, cfg, z, sh, mk); }
