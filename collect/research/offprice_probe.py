@@ -101,8 +101,10 @@ print("N7 심리: 커뮤니티 글 수집 안 함 / N10 재료 달력: 자료 �
 
 # ---- 과거 날짜 확인 (동령 12/20 23:35 승인: 있음/없음·건수만, 값 저장 안 함) ----
 import sys
-if len(sys.argv) > 1 and sys.argv[1] == "dates":
+if len(sys.argv) > 1 and sys.argv[1] in ("dates", "dates2"):
     CHECK = ["20000103", "20040102", "20070102", "20110103", "20150102", "20180102", "20200102", "20210601"]
+    if sys.argv[1] == "dates2":  # 첫 날짜 좁히기
+        CHECK = ["20210901", "20211101", "20211201", "20211215", "20220103", "20220601"]
 
     def one(label, path, start, **p):
         end = (dt.datetime.strptime(start, "%Y%m%d") + dt.timedelta(days=12)).strftime("%Y%m%d")
