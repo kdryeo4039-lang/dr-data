@@ -66,6 +66,10 @@ def ecos(label, code, item, cyc="D"):
 print("DATA_GO_KR_KEY", "있음" if K else "없음", f"(길이 {len(K)})", "/ ECOS_KEY", "있음" if EK else "없음")
 print(f"기간 {BEGIN} ~ {TODAY:%Y%m%d}")
 
+print("\n대조: 이미 되는 금융위 주식시세 V2 (접속 자체가 되는지)")
+gov("대조 주식시세 V2", ["GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2"], numOfRows=1, likeSrtnCd="005930")
+time.sleep(1)
+
 print("\nN1·N2 금융투자협회 종합통계 (15094809)")
 for lab, op in (("N1 신용공여 잔고", "getGrantingOfCreditBalanceInfo"), ("N2 증시자금(예탁금)", "getSecuritiesMarketTotalCapitalInfo")):
     gov(lab, [f"GetKofiaStatisticsInfoService/{op}", f"service/GetKofiaStatisticsInfoService/{op}"])
