@@ -15,7 +15,7 @@ on:
         description: "PREREG G 코인 긴 자료 받기 → dr-lab alt/ (get / 비우면 안 함)"
         default: ""
       offprobe:
-        description: "노라무 가격 밖 근거 자료 프로브 — 있음/없음·건수만 (probe / 비우면 안 함)"
+        description: "노라무 가격 밖 근거 자료 프로브 — 있음/없음·건수만 (probe 또는 dates / 비우면 안 함)"
         default: ""
       fscget:
         description: "금융위 주식시세 전 기간 받기 → dr-lab fsc/ (연도 범위 예 2020-2026 / 비우면 안 함)"
@@ -57,4 +57,4 @@ jobs:
       - if: ${{ always() && inputs.offprobe != '' }}
         working-directory: collect
         env: {DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", ECOS_KEY: "${{ secrets.ECOS_KEY }}"}
-        run: python research/offprice_probe.py
+        run: python research/offprice_probe.py ${{ inputs.offprobe }}

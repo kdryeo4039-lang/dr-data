@@ -97,3 +97,48 @@ ecos("N5 기준금리", "722Y001", "0101000")
 print("\nN8 거래대금: 금융위 주식시세 V2 — 이미 받는 중(dr-lab fsc/), 이번 프로브에서 호출 안 함")
 print("N1-b 종목별 신용 · N6 외국인 현물·선물 · N9 프로그램 매매: KRX 쪽, 키 없음 → 호출 안 함")
 print("N7 심리: 커뮤니티 글 수집 안 함 / N10 재료 달력: 자료 없음")
+
+
+# ---- 과거 날짜 확인 (동령 12/20 23:35 승인: 있음/없음·건수만, 값 저장 안 함) ----
+import sys
+if len(sys.argv) > 1 and sys.argv[1] == "dates":
+    CHECK = ["20000103", "20040102", "20070102", "20110103", "20150102", "20180102", "20200102", "20210601"]
+
+    def one(label, path, start, **p):
+        end = (dt.datetime.strptime(start, "%Y%m%d") + dt.timedelta(days=12)).strftime("%Y%m%d")
+        for t in range(3):
+            q = {"serviceKey": K, "resultType": "json", "numOfRows": 20, "pageNo": 1, "beginBasDt": start, "endBasDt": end}
+            q.update(p)
+            try:
+                r = requests.get(B + path, params=q, timeout=60)
+                j = r.json()
+            except Exception as e:  # noqa
+                err = type(e).__name__; time.sleep(3); continue
+            body = (j.get("response") or {}).get("body") or {}
+            items = (body.get("items") or {}).get("item") or []
+            if isinstance(items, dict): items = [items]
+            ds = sorted({str(x.get("basDt")) for x in items if x.get("basDt")})
+            return f"{'있음' if items else '없음'} {body.get('totalCount')}건" + (f" (첫 날 {ds[0]})" if ds else "")
+        return f"실패({err})"
+
+    def total(path, **p):
+        for t in range(3):
+            q = {"serviceKey": K, "resultType": "json", "numOfRows": 1, "pageNo": 1, "beginBasDt": "19900101"}
+            q.update(p)
+            try:
+                j = requests.get(B + path, params=q, timeout=60).json()
+                return ((j.get("response") or {}).get("body") or {}).get("totalCount")
+            except Exception as e:  # noqa
+                time.sleep(3)
+        return "실패"
+
+    print("\n===== 과거 날짜 확인 (날짜부터 12일 창, 있음/없음·건수만) =====")
+    SV = [("N1 신용공여 잔고", "service/GetKofiaStatisticsInfoService/getGrantingOfCreditBalanceInfo", {}),
+          ("N2 증시자금", "service/GetKofiaStatisticsInfoService/getSecuritiesMarketTotalCapitalInfo", {}),
+          ("N3 ETF (KODEX 200, 069500)", "GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3", {"likeSrtnCd": "069500"}),
+          ("N3 ETF 전체", "GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3", {})]
+    for lab, path, p in SV:
+        print(f"\n{lab}: 1990-01-01부터 전체 {total(path, **p)}건")
+        for d in CHECK:
+            print(f"  {d[:4]}-{d[4:6]}-{d[6:]}: {one(lab, path, d, **p)}")
+            time.sleep(1)
