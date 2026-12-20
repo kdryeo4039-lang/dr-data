@@ -33,7 +33,9 @@ def gov(label, paths, **p):
         try:
             j = r.json()
         except Exception:
-            print(f"  {label} [{path}]: HTTP {r.status_code}, JSON 아님 (앞 120자 {mask(r.text[:120])!r})"); continue
+            print(f"  {label} [{path}]: HTTP {r.status_code}, JSON 아님 (앞 160자 {mask(r.text[:160])!r})"); continue
+        if r.status_code != 200 or "response" not in j:
+            print(f"  {label} [{path}]: HTTP {r.status_code}, 본문 앞 160자 {mask(r.text[:160])!r}"); continue
         body = (j.get("response") or {}).get("body") or {}
         head = (j.get("response") or {}).get("header") or {}
         items = (body.get("items") or {}).get("item") or []
@@ -76,16 +78,16 @@ for lab, op in (("N1 신용공여 잔고", "getGrantingOfCreditBalanceInfo"), ("
     time.sleep(1)
 
 print("\nN3 증권상품시세 (15094806) — 레버리지·인버스 이름 수만 셈")
-it = gov("N3 ETF 시세", ["GetSecuritiesProductInfoService/getETFPriceInfo", "service/GetSecuritiesProductInfoService/getETFPriceInfo"],
+it = gov("N3 ETF 시세", ["GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3", "GetSecuritiesProductInfoService_V3/getETFPriceInfo"],
          numOfRows=1000, beginBasDt=TODAY.strftime("%Y%m%d"))
 if not it:
-    it = gov("N3 ETF 시세(최근 영업일)", ["GetSecuritiesProductInfoService/getETFPriceInfo", "service/GetSecuritiesProductInfoService/getETFPriceInfo"],
+    it = gov("N3 ETF 시세(최근 영업일)", ["GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3", "GetSecuritiesProductInfoService_V3/getETFPriceInfo"],
              numOfRows=1000, beginBasDt=(TODAY - dt.timedelta(days=4)).strftime("%Y%m%d"))
 if it:
     names = [str(x.get("itmsNm", "")) for x in it]
     print(f"    이름에 '레버리지' {sum('레버리지' in n for n in names)}개, '인버스' {sum('인버스' in n for n in names)}개 (이번 쪽 기준)")
 time.sleep(1)
-gov("N3 ETN 시세", ["GetSecuritiesProductInfoService/getETNPriceInfo", "service/GetSecuritiesProductInfoService/getETNPriceInfo"], numOfRows=10)
+gov("N3 ETN 시세", ["GetSecuritiesProductInfoService_V3/getETNPriceInfo_V3", "GetSecuritiesProductInfoService_V3/getETNPriceInfo"], numOfRows=10)
 
 print("\nN4·N5 ECOS")
 ecos("N4 원/달러 매매기준율", "731Y001", "0000001")
