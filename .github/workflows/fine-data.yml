@@ -2,6 +2,7 @@ name: fine-data
 on:
   # 예약 (동령 12/16 10:13): 1번 카드 시각 09:05·15:30·21:30 KST 직전에 끝나게. 한 번에 약 40분 걸려서 약 75분 앞에 시작.
   # 07:51 · 14:13 · 20:13 KST = UTC 22:51(전날) · 05:13 · 11:13. GitHub 예약은 밀릴 수 있음 → 실제 시각은 봇_진행 문서에 기록.
+  # 12/20부터 이어 붙이기라 한 번에 1~2분(예상) — 시각은 그대로 둠.
   schedule:
     - cron: '51 22 * * *'
     - cron: '13 5 * * *'
@@ -9,8 +10,8 @@ on:
   workflow_dispatch:
     inputs:
       start:
-        description: '시작일 (YYYY-MM-DD, UTC)'
-        default: '2026-09-25'
+        description: '시작일 (YYYY-MM-DD, UTC) — 파일이 없을 때(처음 받을 때)만 씀. 파일이 있으면 이어 붙임'
+        default: '2025-11-25'
       contracts:
         description: '종목 (공백 구분)'
         default: 'BTC_USDT'
@@ -24,7 +25,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: python collect/bt/fetch_fine.py ${{ github.event.inputs.start || '2026-09-25' }} ${{ github.event.inputs.contracts || 'BTC_USDT' }}   # 예약 실행엔 입력이 없어 기본값
+      # 12/20 (동령 승인): 이어 붙이기 — 있는 파일의 마지막 봉 2시간 전부터만 받아 합침. 예전엔 매번 시작일부터 덮어써서 9/25부터로 잘렸음
+      - run: python collect/bt/fetch_fine.py ${{ github.event.inputs.start || '2025-11-25' }} ${{ github.event.inputs.contracts || 'BTC_USDT' }}   # 예약 실행엔 입력이 없어 기본값
       - run: |
           git config user.name "dr-bot"; git config user.email "dr-bot@users.noreply.github.com"
           git add -f data/fine
