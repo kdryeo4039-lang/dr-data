@@ -17,6 +17,9 @@ on:
       offprobe:
         description: "노라무 가격 밖 근거 자료 프로브 — 있음/없음·건수만 (probe 또는 dates / 비우면 안 함)"
         default: ""
+      offget:
+        description: "금투협 신용·증시자금 2026-03~04 받아 dr-lab에 씀 (get / 비우면 안 함)"
+        default: ""
       fscget:
         description: "금융위 주식시세 전 기간 받기 → dr-lab fsc/ (연도 범위 예 2020-2026 / 비우면 안 함)"
         default: ""
@@ -58,3 +61,7 @@ jobs:
         working-directory: collect
         env: {DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", ECOS_KEY: "${{ secrets.ECOS_KEY }}"}
         run: python research/offprice_probe.py ${{ inputs.offprobe }}
+      - if: ${{ always() && inputs.offget != '' }}
+        working-directory: collect
+        env: {DATA_GO_KR_KEY: "${{ secrets.DATA_GO_KR_KEY }}", DRLAB_TOKEN: "${{ secrets.DRLAB_TOKEN }}"}
+        run: python research/offprice_fetch.py
