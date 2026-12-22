@@ -7,7 +7,7 @@
 - 봇 안 AI로 되돌아가지 않음: 실패하면 '실패'만 돌려주고, 호출한 쪽은 자리를 만들지 않음.
 - 사진에서 읽은 자리는 source='image' → ⚠ 취급(자동 승인 대상 아님).
 """
-import base64, json, os, re, unicodedata, urllib.error, urllib.request
+import base64, json, os, socket, re, unicodedata, urllib.error, urllib.request
 
 MODEL = os.environ.get('CLAUDE_MODEL') or 'claude-sonnet-5-5'
 API = 'https://api.anthropic.com/v1/messages'
@@ -147,17 +147,28 @@ def bot_payload(pid, kst, res=None, fail=''):
             'not_zones': [{'why': n.get('why', ''), 'quote': n.get('quote', '')[:60]} for n in res.get('not_zones', [])[:15]]}
 
 
+FAIL_CODES = []   # 12/22 (동령): 봇 전달 실패마다 응답 상태 숫자만 (본문·키·주소 안 남김). 접속 실패 = 0, 시간 초과 = -1
+
+
 def send_bot(url, key, payload, timeout=20):
-    """워커 /claude 로 보냄. True/False만 (본문·오류 내용 안 돌려줌)."""
+    """워커 /claude 로 보냄. True/False만 (본문·오류 내용 안 돌려줌). 실패하면 상태 숫자만 FAIL_CODES에."""
     if not (url and key):
         return False
     rq = urllib.request.Request(url.rstrip('/') + '/claude', data=json.dumps(payload, ensure_ascii=False).encode(), method='POST',
                                 headers={'content-type': 'application/json', 'X-Relay-Key': key})
     try:
         with urllib.request.urlopen(rq, timeout=timeout) as r:
-            return r.status == 200
-    except Exception:
-        return False
+            if r.status == 200:
+                return True
+            FAIL_CODES.append(int(r.status))
+            return False
+    except urllib.error.HTTPError as e:
+        FAIL_CODES.append(int(e.code))
+    except (TimeoutError, socket.timeout):
+        FAIL_CODES.append(-1)
+    except Exception as e:
+        FAIL_CODES.append(-1 if 'timed out' in str(getattr(e, 'reason', '')) else 0)
+    return False
 
 
 def read_post(key, text, images):

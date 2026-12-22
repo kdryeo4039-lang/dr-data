@@ -369,6 +369,8 @@ async def main():
     if akey:
         print(f'Claude 읽기 {ai_n}개 · 자리 {ai_z}개 · 실패 {len(ai_fail)}개')
         print(f"Claude→봇: {'켜짐' if E('WORKER_URL') and E('RELAY_KEY') else '꺼짐 (그림자 모드)'} · 못 보낸 글 {len(st.get('bot_retry', []))}개")
+        if claude_read.FAIL_CODES:   # 상태 숫자만 (403 = 열쇠 다름 · 400 = 보낸 모양 거절 · 0 = 접속 실패 · -1 = 시간 초과)
+            print('봇 전달 실패 응답:', ' '.join(str(c) for c in claude_read.FAIL_CODES[:20]))
 
 
 asyncio.run(main())
