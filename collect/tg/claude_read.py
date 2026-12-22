@@ -163,7 +163,11 @@ def send_bot(url, key, payload, timeout=20):
             FAIL_CODES.append(int(r.status))
             return False
     except urllib.error.HTTPError as e:
-        FAIL_CODES.append(int(e.code))
+        try:
+            n = len(e.read() or b'')   # 길이 숫자만 (워커 자신의 거절 답 'no' = 2바이트, Cloudflare 앞단 차단은 더 김)
+        except Exception:
+            n = -1
+        FAIL_CODES.append(f'{int(e.code)}/{n}B')
     except (TimeoutError, socket.timeout):
         FAIL_CODES.append(-1)
     except Exception as e:
