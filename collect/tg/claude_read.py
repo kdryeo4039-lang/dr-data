@@ -155,7 +155,7 @@ def send_bot(url, key, payload, timeout=20):
     if not (url and key):
         return False
     rq = urllib.request.Request(url.rstrip('/') + '/claude', data=json.dumps(payload, ensure_ascii=False).encode(), method='POST',
-                                headers={'content-type': 'application/json', 'X-Relay-Key': key})
+                                headers={'content-type': 'application/json', 'X-Relay-Key': key, 'User-Agent': 'dr-relay'})
     try:
         with urllib.request.urlopen(rq, timeout=timeout) as r:
             if r.status == 200:
