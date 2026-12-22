@@ -276,6 +276,7 @@ async def main():
     fwd = st.setdefault('fwd', {})
     keep = bool(E('DRLAB_TOKEN'))
     total, sent, saved, arr, bot, fail, lags = 0, 0, 0, 0, None, False, []
+    other, empty = 0, 0
     pics, pic_fail = 0, 0
     akey = E('ANTHROPIC_API_KEY') if (E('CLAUDE_READ') or '').lower() == 'on' else None
     if (E('CLAUDE_READ') or '').lower() == 'on':   # 값은 절대 안 찍음 — 있음/길이만
@@ -305,9 +306,11 @@ async def main():
         for m in new:
             text = (m.message or '').strip()
             if frm and m.sender_id not in frm:
+                other += 1
                 continue                      # 다른 회원 글: 글도 사진도 안 받음
             pic = keep and is_jpeg_media(m)
             if not text and not pic:
+                empty += 1                    # 강사 글인데 글자도 JPEG 사진도 없음 (영상·스티커·파일 등)
                 continue
             arrival = bool(text) and is_arrival(text)
             summary = bool(text) and (top is None or topic_of(m) == top) and bool(pat.search(text))
@@ -363,6 +366,7 @@ async def main():
     await client.disconnect()
     for x in lags:   # 숫자만 (공개 로그)
         print(f"지연: 글→전달 {x['lag_fwd_min']}분 · 글→봇 첫 답 {x['lag_reply1_min']}분 · 글→봇 마지막 답 {x['lag_reply_min']}분")
+    print(f'새 글 나눔: 강사 아닌 글 {other}개 · 강사 글인데 글자·사진 없음 {empty}개')   # 숫자만
     print(f'새 글 {total}개 확인, 전달 {sent}개 (도착 알림 {arr}), 저장 {saved}개, 사진 {pics}장'
           + (f' (사진 실패 {pic_fail})' if pic_fail else '')
           + ('' if keep else ' — DRLAB_TOKEN 없음, 저장 안 함') + (' · 저장 실패' if fail else ''))
